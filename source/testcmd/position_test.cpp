@@ -8817,6 +8817,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && child->record.best_move == Move::none()
                         && pos.key() == rootKey && pos.sfen() == rootSfen);
         }
+        {
+            // 同じ王手の先で保存手が更新された場合も、新しい記録を検査する。
+            BoundedArena arena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true);
+            const SharedPositionRecordView view(table, BLACK);
+            pos.do_move(checkingDrop);
+            const auto escapes = generate_escape_moves(pos);
+            bool ok = escapes.moves.size() >= 2;
+            if (ok) {
+                const Move verified = escapes.moves.front();
+                const Move wrongSide(verified.to_u32() ^ (u32(PIECE_WHITE) << 16));
+                const auto read = [&](Move reply, unsigned count) {
+                    table.clear();
+                    Record record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                    record.best_move = reply;
+                    record.node_count = count;
+                    record.proof_disproof = ProofDisproof(3, 4);
+                    ok &= table.store(pos.board_key(), BLACK, record);
+                    return view.probe(pos);
+                };
+                const auto same = read(verified, 5);
+                const auto changed = read(escapes.moves.back(), 7);
+                const auto invalid = read(wrongSide, 9);
+                ok &= valid_stored_move(pos, verified, BLACK)
+                   && same.best_move == verified && same.node_count == 5
+                   && changed.best_move == escapes.moves.back() && changed.node_count == 7
+                   && verified.raw() == wrongSide.raw() && invalid.best_move == Move::none()
+                   && invalid.proof_disproof == ProofDisproof::unknown();
+            }
+            pos.undo_move(checkingDrop);
+            tester.test("GPS shared probe reads updated replies and rejects wrong side", ok);
+        }
         std::optional<std::uint8_t> cachedLiberty;
         const auto cachedChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths, &cachedLiberty);
         const Move nextCheck = make_move_drop(ROOK, SQ_56, BLACK);
