@@ -9578,6 +9578,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS attack iteration handles a collected loop path distance",
                     collectedLoop.status == AttackIterationStatus::Threshold
                     && collectedLoop.max_child_distance == 5);
+        {
+            // 別の子を調べた間に循環手順が増えたら、次の巡回で同じ候補を除外する。
+            PathRecord pathRecord;
+            AttackNode choices;
+            AttackChild child;
+            child.path = &pathRecord;
+            choices.children.push_back({checkingDrop, child, false});
+            const auto select = [&](bool first) {
+                return select_attack_iteration<true, true, true>(
+                  pos, choices, rootPath, ProofDisproof(1000, 1000), 1, 0, 10000, first);
+            };
+            const auto before = select(true);
+            auto loop = rootPath;
+            loop.push(checkingDrop);
+            const bool added = pathRecord.twins.push_front(loop);
+            const auto after = select(false);
+            tester.test("GPS attack rechecks a newly recorded cycle on the next iteration",
+                        before.status == AttackIterationStatus::Descend && added
+                        && after.status != AttackIterationStatus::Descend && after.disproof_sum == 0
+                        && after.minimum == ProofDisproof::loop_detection().proof());
+        }
         const auto limitedIteration = select_attack_iteration(pos, attackNode, rootPath,
                                                               ProofDisproof(1000, 1000), 1, 0, 1, true);
         tester.test("GPS attack iteration respects node limit", limitedIteration.status == AttackIterationStatus::NodeLimit);
