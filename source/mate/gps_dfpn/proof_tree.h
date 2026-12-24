@@ -256,6 +256,36 @@ class BasicProofTreeTraversal {
             auto short_line = checked_three ? ProofLine{*checked_three, {}} : mate_in_three(pos, ply, checks);
             if (short_line.status != ProofLineStatus::MissingProof)
                 return short_line;
+            // 王手の記録だけが欠けても、王手後の受方局面に証明が残ることがある。
+            // 表の詰みは候補の絞り込みにだけ使い、現在の経路で全応手を再検証する。
+            // 欠落の補完を入れ子にして探索が膨らまないよう、同じ経路で一度に限る。
+            if (!had_move && config_.strict_twofold && config_.proof_oracle_fallback
+                && !recovering_check_ && max_plies_ - ply >= 5)
+            {
+                for (Move check : checks)
+                {
+                    const auto status = take_short_node();
+                    if (status != ProofLineStatus::Complete) return {status, {}};
+                    pos.do_move(check);
+                    const auto child = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                    if (!child.proof_disproof.is_checkmate_success())
+                    {
+                        pos.undo_move(check);
+                        continue;
+                    }
+                    recovering_check_ = true;
+                    auto line = walk(pos, child, ply + 1, check);
+                    recovering_check_ = false;
+                    pos.undo_move(check);
+                    if (line.status == ProofLineStatus::Complete)
+                    {
+                        line.moves.insert(line.moves.begin(), check);
+                        return line;
+                    }
+                    if (line.status == ProofLineStatus::Stopped || line.status == ProofLineStatus::NodeLimit)
+                        return line;
+                }
+            }
             return {had_move ? ProofLineStatus::InvalidMove : ProofLineStatus::MissingProof, {}};
         }
         pos.do_move(move);
@@ -284,15 +314,24 @@ class BasicProofTreeTraversal {
                 pos.undo_move(move);
             }
         }
-        // A stored move can cycle even when a different move mates immediately.
-        // Check one-ply mates without recursively exploring arbitrary alternatives.
-        if (config_.proof_oracle_fallback && (first_was_cycle || line.status == ProofLineStatus::Cycle)
+        // 記録手が循環した場合や、その先の証明が欠けた場合に限り、
+        // 残り予算で別の王手による短い詰みを調べる。
+        // 厳密な反復判定では祖先を除外し、3手詰めは全応手について確認する。
+        if (config_.proof_oracle_fallback
+            && (first_was_cycle || line.status == ProofLineStatus::Cycle
+                || (config_.strict_twofold && line.status == ProofLineStatus::MissingProof))
             && line.status != ProofLineStatus::Complete && line.status != ProofLineStatus::NodeLimit
             && line.status != ProofLineStatus::Stopped)
         {
-            const auto [status, mate] = mate_in_one(pos);
+            const bool retry_three = config_.strict_twofold && max_plies_ - ply >= 3;
+            const auto [status, mate] = mate_in_one(pos, retry_three ? &checks : nullptr);
             if (status != ProofLineStatus::Complete) return {status, {}};
             if (mate.is_ok()) return {ProofLineStatus::Complete, {mate}};
+            if (retry_three) {
+                auto alternate = mate_in_three(pos, ply, checks);
+                if (alternate.status != ProofLineStatus::MissingProof)
+                    return alternate;
+            }
         }
         if (line.status == ProofLineStatus::Complete)
             line.moves.insert(line.moves.begin(), move);
@@ -369,7 +408,7 @@ class BasicProofTreeTraversal {
     ProofLine mate_in_long(Position& pos, int ply, const std::vector<Move>& checks, int plies) {
         assert(plies == 7 || plies == 9 || plies == 11);
 #if defined(YANEURAOU_MATE_ENGINE)
-        if (pos.remaining_state_capacity() < plies)
+        if (pos.remaining_state_capacity() < static_cast<usize>(plies))
             return {ProofLineStatus::PlyLimit, {}};
 #endif // defined(YANEURAOU_MATE_ENGINE)
         for (Move check : checks)
@@ -638,6 +677,7 @@ class BasicProofTreeTraversal {
 
     const Records* records_ = nullptr;
     ProofTreeConfig config_;
+    bool recovering_check_ = false;
     const std::atomic<bool>* stop_ = nullptr;
     NodeProgress progress_;
     Color attack_ = BLACK;

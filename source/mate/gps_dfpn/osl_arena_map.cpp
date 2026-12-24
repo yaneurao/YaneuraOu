@@ -9,14 +9,28 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 bool TwinList::push_front(const PathEncoding& path, BoundedArena* arena) {
-    return paths_.emplace_front(arena, path);
+    if (!paths_.accepts(arena)) return false;
+    if ((paths_.empty() || paths_.front().count == paths_.front().values.size())
+        && !paths_.emplace_front(arena)) return false;
+    auto& chunk = paths_.front();
+    chunk.values[chunk.count++] = path.value();
+    return true;
 }
 
 PathRecord* PathList::try_allocate(Color attack, Hand black, int depth, LoopToDominance& loop,
                                    BoundedArena* arena, bool* inserted) {
     assert((attack == BLACK || attack == WHITE) && depth >= 0);
     if (inserted) *inserted = false;
-    if (!records_.accepts(arena)) return nullptr;
+    if (empty()) records_.bind_empty(arena);
+    else if (records_.arena() != arena) return nullptr;
+    if (arena && empty()) {
+        loop = LoopToDominance::None;
+        auto& entry = first_.emplace();
+        entry.first = black;
+        entry.second.distance = depth;
+        if (inserted) *inserted = true;
+        return &entry.second;
+    }
     Entry* found = attack == BLACK ? find<BLACK>(black, loop) : find<WHITE>(black, loop);
     if (found) {
         found->second.distance = std::min(depth, found->second.distance);
@@ -60,8 +74,8 @@ bool RecordList::assign(StoredRecord& target, const Record& value, BoundedArena*
 bool RecordList::store(const Record& value, BoundedArena* arena, bool* inserted) {
     if (inserted) *inserted = false;
     if (value.proof_disproof.is_loop_detection()) return false;
-    if (!records_.accepts(arena)) return false;
-    for (auto& record : records_) {
+    if (!empty() && records_.arena() != arena) return false;
+    for (auto& record : *this) {
         if (record.stands[BLACK] != value.stands[BLACK]) continue;
         if (record.stands[WHITE] != value.stands[WHITE]) return false;
         return assign(record, value, arena);
@@ -70,19 +84,26 @@ bool RecordList::store(const Record& value, BoundedArena* arena, bool* inserted)
 }
 
 // 本家 List::store / setWorking と同じく、未登録なら再走査せず先頭に追加する。
-bool RecordList::insert_new(const Record& value, BoundedArena* arena, bool* inserted) {
-    if (!records_.emplace_front(arena)) return false;
+bool RecordList::insert_new(const Record& value, BoundedArena* arena, bool* inserted, detail::RecordBatch* batch) {
+    if (empty()) records_.bind_empty(arena);
+    // 固定表では最古の記録を盤面索引に置き、追加記録は先頭に挿入する。
+    if (arena && empty()) {
+        if (!assign(first_.emplace(), value, arena)) { first_.reset(); return false; }
+        if (inserted) *inserted = true;
+        return true;
+    }
+    if (!records_.emplace_batch(arena, batch)) return false;
     if (!assign(records_.front(), value, arena)) { records_.pop_front(); return false; }
     if (inserted) *inserted = true;
     return true;
 }
 
 bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t leaving,
-                              Record* stored, BoundedArena* arena, bool* inserted) {
+                              Record* stored, BoundedArena* arena, bool* inserted, detail::RecordBatch* batch) {
     if (inserted) *inserted = false;
     if (value.proof_disproof.is_loop_detection()) return false;
-    if (!records_.accepts(arena)) return false;
-    for (auto& previous : records_) {
+    if (!empty() && records_.arena() != arena) return false;
+    for (auto& previous : *this) {
         if (previous.stands[BLACK] != value.stands[BLACK]) continue;
         if (previous.stands[WHITE] != value.stands[WHITE]) return false;
         if (previous.proof_disproof.is_final()) {
@@ -90,49 +111,74 @@ bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t 
             if (stored) materialize_into(previous, *stored);
             return true;
         }
-        // 単独使用で担当ビット・戻り値が不要なら、拡張マスクごとの一時コピーも不要。
-        if (!parallel && !stored && !previous.working_threads && !value.working_threads)
-            return assign(previous, value, arena);
-        Record merged(value);
-        merged.working_threads = previous.working_threads & ~leaving;
-        if (parallel && !value.proof_disproof.is_final()) {
-            merged.min_pdp = std::min(merged.min_pdp, previous.min_pdp);
-            merged.pieces_candidate = max_pieces(merged.pieces_candidate, previous.pieces_candidate);
-            const auto* extra = extra_for(previous);
-            merged.solved.merge_bits(previous.solved, extra && extra->has_solved ? &extra->solved : nullptr);
-            merged.dag_moves.merge_bits(previous.dag_moves, extra && extra->has_dag ? &extra->dag : nullptr);
-            merged.false_branch |= previous.false_branch;
-            merged.need_full_width = std::max(merged.need_full_width, previous.need_full_width);
+        // 子の情報を統合しない場合、WorkingGuardの入出力は担当ビットだけ
+        // 変わる。拡張マスクの複製を避け、保存成功後にだけ担当を解除する。
+        const bool combine = parallel && !value.proof_disproof.is_final();
+        if (!combine && (!stored || stored == &value)) {
+            const auto workers = previous.working_threads & ~leaving;
+            if (!assign(previous, value, arena)) return false;
+            previous.working_threads = workers;
+            if (stored) stored->working_threads = workers;
+            return true;
         }
+        auto merge = [&](Record& merged) {
+            merged.working_threads = previous.working_threads & ~leaving;
+            if (combine) {
+                merged.min_pdp = std::min(merged.min_pdp, previous.min_pdp);
+                merged.pieces_candidate = max_pieces(merged.pieces_candidate, previous.pieces_candidate);
+                const auto* extra = extra_for(previous);
+                merged.solved.merge_bits(previous.solved, extra && extra->has_solved ? &extra->solved : nullptr);
+                merged.dag_moves.merge_bits(previous.dag_moves, extra && extra->has_dag ? &extra->dag : nullptr);
+                merged.false_branch |= previous.false_branch;
+                merged.need_full_width = std::max(merged.need_full_width, previous.need_full_width);
+            }
+        };
+        // WorkingGuardは入力と戻り先に同じ記録を渡す。追加確保がない場合は
+        // 直接統合できる。第64子以降は確保失敗時の再試行に元の値を残す。
+        if (stored == &value && !previous.extended && !((previous.solved | previous.dag_moves) >> 63)
+            && !value.solved.has_extended_words() && !value.dag_moves.has_extended_words()) {
+            merge(*stored);
+            previous.assign(*stored);
+            return true;
+        }
+        Record merged(value);
+        merge(merged);
         if (!assign(previous, merged, arena)) return false;
         if (stored) *stored = std::move(merged);
         return true;
     }
-    if (!stored && !leaving) return insert_new(value, arena, inserted);
+    if (!stored && !leaving) return insert_new(value, arena, inserted, batch);
     Record merged(value);
     merged.working_threads &= ~leaving;
-    if (!insert_new(merged, arena, inserted)) return false;
+    if (!insert_new(merged, arena, inserted, batch)) return false;
     if (stored) *stored = std::move(merged);
     return true;
 }
 
 bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool working,
-                             const Record* initial, BoundedArena* arena, bool* inserted) {
+                             const Record* initial, BoundedArena* arena, bool* inserted, detail::RecordBatch* batch) {
     if (inserted) *inserted = false;
-    if (!records_.accepts(arena)) return false;
-    for (auto& record : records_) {
+    if (!empty() && records_.arena() != arena) return false;
+    for (auto& record : *this) {
         if (record.stands[BLACK] != black) continue;
         if (record.stands[WHITE] != white || bool(record.working_threads & bit) == working) return false;
         if (working) record.working_threads |= bit;
         else record.working_threads &= ~bit;
         return true;
     }
-    if (!working || (initial && (initial->stands[BLACK] != black || initial->stands[WHITE] != white)))
+    if (!working) return false;
+    if (!initial) {
+        Record record(black, white);
+        record.working_threads = bit;
+        return insert_new(record, arena, inserted, batch);
+    }
+    if (initial->stands[BLACK] != black || initial->stands[WHITE] != white
+        || initial->proof_disproof.is_loop_detection() || (initial->working_threads & bit))
         return false;
-    Record record = initial ? *initial : Record(black, white);
-    if (record.proof_disproof.is_loop_detection() || (record.working_threads & bit)) return false;
-    record.working_threads |= bit;
-    return insert_new(record, arena, inserted);
+    // 拡張マスクを一時 Record に複製せず、表に直接格納してから担当ビットを立てる。
+    if (!insert_new(*initial, arena, inserted, batch)) return false;
+    (*begin()).working_threads |= bit;
+    return true;
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

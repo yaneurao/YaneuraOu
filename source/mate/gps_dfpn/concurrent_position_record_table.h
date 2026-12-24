@@ -9,10 +9,12 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <new>
 #include <optional>
+#include <utility>
 
 #include "proof_pieces.h"
 #include "record_table.h"
@@ -52,12 +54,21 @@ class PositionRestartSignals {
             if (!slot.pending || depth < slot.pending->depth) {
                 ++slot.sequence;
                 slot.pending = RestartSignal{key, depth, slot.sequence, i};
+                slot.has_pending.store(true, std::memory_order_release);
             }
         }
+    }
+    // 通知がある場合だけ探索ループから再開処理に入る。通知内容はロック内で再確認する。
+    bool has_restart(unsigned worker) const {
+        return worker < restart_slots_.size()
+            && restart_slots_[worker].has_pending.load(std::memory_order_acquire);
     }
     std::optional<RestartSignal> restart_pending(unsigned worker) const {
         if (worker >= restart_slots_.size()) return std::nullopt;
         auto& slot = restart_slots_[worker];
+        // 通知がない通常時はロックを取らない。通知本体は必ずロック内で
+        // 読み直す。フラグ確認後に解除・差し替えが起きても古い値を返さない。
+        if (!slot.has_pending.load(std::memory_order_acquire)) return std::nullopt;
         std::lock_guard<std::mutex> lock(slot.mutex);
         return slot.pending;
     }
@@ -68,17 +79,20 @@ class PositionRestartSignals {
         std::lock_guard<std::mutex> lock(slot.mutex);
         if (observed.worker != worker || !slot.pending || slot.pending->sequence != observed.sequence) return false;
         slot.pending.reset();
+        slot.has_pending.store(false, std::memory_order_release);
         return true;
     }
     void clear() {
         for (auto& slot : restart_slots_) {
             std::lock_guard<std::mutex> lock(slot.mutex);
             slot.pending.reset();
+            slot.has_pending.store(false, std::memory_order_release);
         }
     }
    private:
     struct RestartSlot {
         mutable std::mutex mutex;
+        std::atomic<bool> has_pending{false};
         std::optional<RestartSignal> pending;
         std::uint64_t sequence = 0;
     };
@@ -93,31 +107,66 @@ class PositionRestartSignals {
 // arenaはこの表より長く生存し、この表だけが共有mutexを設定する。
 // parallelの切り替え・clear・破棄は、全ワーカーが停止した後に行う。
 class ConcurrentPositionRecordTable {
-    // GPS本家の非TBB並列局面表と同じ256区画。
+    // 通常はGPS本家の非TBB版と同じ256区画。大きな並列表では照会のロック競合を減らす。
     static constexpr std::size_t ShardCount = 256;
+    static constexpr std::size_t LargeShardCount = 2048;
     struct Shard {
         mutable std::mutex mutex;
+        // 表の構築後に公開する。ワーカー終了までGCでも表そのものは破棄しない。
+        std::atomic<const RecordTable*> published[COLOR_NB]{nullptr, nullptr};
         std::optional<RecordTable> records[COLOR_NB];
         // 手数制限付き表は必要な区画だけ生成する。
-        std::unique_ptr<DepthRecordTable> depth_records[COLOR_NB];
+        std::optional<DepthRecordTable> depth_records[COLOR_NB];
     };
 
    public:
+    static constexpr std::size_t planned_shards(std::size_t bytes, bool parallel) {
+        // 並列表の索引は128バイトあたり1個。細分化しても各区画に4096個以上残す。
+        return parallel && bytes / LargeShardCount >= 4096 * 128 ? LargeShardCount : ShardCount;
+    }
+
+    // 問題間で再利用するのは区画の管理領域とmutexだけ。
+    // 表より長く生存させ、探索中に別の表から使用しない。
+    class ShardStorage {
+        friend class ConcurrentPositionRecordTable;
+        std::unique_ptr<Shard[]> idle_;
+        std::size_t count_ = 0;
+       public:
+        bool prepare(std::size_t bytes = 0, bool parallel = false) {
+            const auto count = planned_shards(bytes, parallel);
+            if (!idle_ || count != count_) {
+                idle_.reset(new (std::nothrow) Shard[count]);
+                count_ = count;
+            }
+            return bool(idle_);
+        }
+        void reset() { idle_.reset(); }
+    };
+
     // OSLの非TBB版 DfpnTable::keyToIndex に対応する。
     static std::size_t shard_index(const HASH_KEY& board) {
         return (BoardSignatureHash{}(board) >> 24) & (ShardCount - 1);
     }
 
-    // single_shardは表の生存中固定する。set_parallel()で同期方式を変更しても
+    // 区画数は表の生存中固定する。set_parallel()で同期方式を変更しても
     // 既存のレコードが別の区画に移ったように見えてはならない。
     explicit ConcurrentPositionRecordTable(BoundedArena& arena, bool parallel = false, bool single_shard = false)
-        : arena_(arena), shards_(new (std::nothrow) Shard[single_shard ? 1 : ShardCount]),
-          single_shard_(single_shard) {
+        : arena_(arena), count_(single_shard ? 1 : planned_shards(arena.capacity(), parallel)),
+          shards_(new (std::nothrow) Shard[count_]) {
+        set_parallel(parallel);
+    }
+    ConcurrentPositionRecordTable(BoundedArena& arena, bool parallel, ShardStorage& storage)
+        : arena_(arena), count_(planned_shards(arena.capacity(), parallel)), storage_(&storage) {
+        if (storage.prepare(arena.capacity(), parallel)) shards_ = std::move(storage.idle_);
         set_parallel(parallel);
     }
     ~ConcurrentPositionRecordTable() {
         // RecordTableの破棄もarenaを使うので、mutexの解除より先に行う。
-        shards_.reset();
+        if (storage_) {
+            clear();
+            storage_->idle_ = std::move(shards_);
+        } else
+            shards_.reset();
         arena_.set_shared_mutex(nullptr);
     }
     ConcurrentPositionRecordTable(const ConcurrentPositionRecordTable&) = delete;
@@ -131,6 +180,7 @@ class ConcurrentPositionRecordTable {
         if (arena_.observes_usage(observer)) arena_.refresh_usage();
     }
     void set_parallel(bool enabled) {
+        if (parallel_ != enabled) reset_collection();
         parallel_ = enabled;
         arena_.set_shared_mutex(enabled ? &arena_mutex_ : nullptr);
     }
@@ -164,8 +214,13 @@ class ConcurrentPositionRecordTable {
         if (dominance_hit) *dominance_hit = false;
         if (!valid(attacker)) return Record(black, white);
         auto& shard = shard_for(board, attacker);
-        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
-        if (parallel_) lock.lock();
+        if (!parallel_) {
+            const auto& table = shard.records[attacker];
+            return table ? table->probe(board, black, white, dominance_hit) : Record(black, white);
+        }
+        const auto* published = shard.published[attacker].load(std::memory_order_acquire);
+        if (!published || published->definitely_empty(board)) return Record(black, white);
+        std::lock_guard<std::mutex> lock(shard.mutex);
         const auto& table = shard.records[attacker];
         return table ? table->probe(board, black, white, dominance_hit) : Record(black, white);
     }
@@ -267,7 +322,8 @@ class ConcurrentPositionRecordTable {
         auto& shard = shard_for(board, attacker);
         std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
         if (parallel_) lock.lock();
-        auto* table = working ? get_depth_table(shard, attacker) : shard.depth_records[attacker].get();
+        if (!working && !shard.depth_records[attacker]) return false;
+        auto* table = get_depth_table(shard, attacker);
         if (!table) return false;
         bool inserted = false;
         if (!table->set_working(board, remaining, black, white, std::uint32_t(1) << worker,
@@ -336,7 +392,7 @@ class ConcurrentPositionRecordTable {
 
     // 本家のworking_threadsと同じbit集合。0～31のワーカーを区別する。
     bool set_working(const HASH_KEY& board, Color attacker, Hand black, Hand white, unsigned worker, bool working,
-                     const Record* initial = nullptr) {
+                     const Record* initial = nullptr, RecordList** pinned = nullptr) {
         if (!valid(attacker) || worker >= 32) return false;
         if (initial && (initial->stands[BLACK] != black || initial->stands[WHITE] != white
                         || initial->proof_disproof.is_loop_detection())) return false;
@@ -346,20 +402,20 @@ class ConcurrentPositionRecordTable {
         auto& table = get_table(shard, attacker);
         const std::uint32_t bit = std::uint32_t(1) << worker;
         bool inserted = false;
-        if (!table.set_working(board, black, white, bit, working, initial, &inserted)) return false;
+        if (!table.set_working(board, black, white, bit, working, initial, &inserted, pinned)) return false;
         if (inserted) size_.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
 
     // setWorking後の全ての復帰経路で担当を解除する。表はguardより長く生存し、
-    // guardが残る間はclearやset_parallelを行わない。
+    // guardが残る間はclearやset_parallelを行わず、同じ担当ビットを外部から解除しない。
     class WorkingGuard {
        public:
         WorkingGuard(ConcurrentPositionRecordTable& table, const HASH_KEY& board, Color attacker,
                      Hand black, Hand white, unsigned worker, const Record* initial = nullptr, int depth = -1)
             : table_(table), board_(board), attacker_(attacker), black_(black), white_(white), worker_(worker),
               depth_(depth),
-              active_(table_.set_working(board_, attacker_, black_, white_, worker_, true, initial)) {}
+              active_(table_.set_working(board_, attacker_, black_, white_, worker_, true, initial, &list_)) {}
         WorkingGuard(ConcurrentPositionRecordTable& table, const HASH_KEY& board, int remaining, Color attacker,
                      Hand black, Hand white, unsigned worker, const Record* initial = nullptr, int depth = -1)
             : table_(table), board_(board), attacker_(attacker), black_(black), white_(white), worker_(worker),
@@ -368,7 +424,7 @@ class ConcurrentPositionRecordTable {
         ~WorkingGuard() {
             if (!active_) return;
             if (remaining_ >= 0) table_.set_working_depth(board_, remaining_, attacker_, black_, white_, worker_, false);
-            else table_.set_working(board_, attacker_, black_, white_, worker_, false);
+            else finish(nullptr);
         }
         WorkingGuard(const WorkingGuard&) = delete;
         WorkingGuard& operator=(const WorkingGuard&) = delete;
@@ -377,34 +433,144 @@ class ConcurrentPositionRecordTable {
         int depth() const { return depth_; }
         int remaining() const { return remaining_; }
 
+        // この担当局面で実際に読んだ合法手。成りと移動後の駒・先後も含めて照合する。
+        void remember_played_move(Move move) { played_ = move; }
+        bool played_move_matches(Move move) const { return played_.to_u32() == move.to_u32(); }
+
         // 結果の保存と担当解除は、他のワーカーから同時に見えるよう同じロックで行う。
         // 保存失敗時は担当を保持し、破棄時に解除する。
         bool store_and_leave(Record& value) {
             if (!active_ || value.stands[BLACK] != black_ || value.stands[WHITE] != white_) return false;
             const bool stored = remaining_ >= 0
                 ? table_.store_depth(board_, remaining_, attacker_, value, static_cast<int>(worker_), &value)
-                : table_.store(board_, attacker_, value, static_cast<int>(worker_), &value);
+                : finish(&value);
             if (!stored) return false;
             active_ = false;
             return true;
         }
 
        private:
+        // 担当ビットが立っている間はGCが盤面を削除しない。持駒別の記録は
+        // GCでリスト内を移動するので、区画をロックしてから毎回照合する。
+        bool finish(Record* value) {
+            auto& shard = table_.shard_for(board_, attacker_);
+            std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+            if (table_.parallel_) lock.lock();
+            const auto bit = std::uint32_t(1) << worker_;
+            if (!value)
+                return list_->set_working(black_, white_, bit, false, nullptr, &table_.arena_, nullptr);
+            return list_->store_merged(*value, table_.parallel_, bit, value, &table_.arena_, nullptr);
+        }
         ConcurrentPositionRecordTable& table_;
+        RecordList* list_ = nullptr;
         HASH_KEY board_;
         Color attacker_;
         Hand black_, white_;
         unsigned worker_;
         int depth_;
         int remaining_ = -1;
+        Move played_ = Move::none();
         bool active_;
     };
 
-    std::size_t collect(std::size_t threshold) {
+    // ワーカーごとに同じ全区画を走査しない。確定済み記録だけで閾値を
+    // 超えても、次の通常GCまでは新しい記録が一定数増えるのを待つ。
+    // 確保失敗時は進行中のGCを待ち、その結果を使って再試行する。
+    std::size_t collect_if_due(std::size_t threshold, std::size_t trigger, bool force, bool full = false) {
+        if (!force && size() < next_gc_.load(std::memory_order_relaxed)) return 0;
+        std::unique_lock<std::mutex> lock(gc_mutex_, std::try_to_lock);
+        if (!lock) {
+            if (!force) return 0;
+            lock.lock();
+            // 先行した部分GCで空きが足りない場合は、次の区画を回収する。
+            if (!full && has_retry_space()) return 0;
+        }
+        if (!force && (size() <= trigger || size() < next_gc_.load(std::memory_order_relaxed)))
+            return 0;
         if (!available()) return 0;
-        std::size_t removed = 0;
+
+        // 局面表は全区画でarenaを共有する。連続領域ではなく、容量比で
+        // 約64MiBに相当する区画数を巡回する。小さな表・単独探索は全走査。
+        const auto count = shard_count();
+        constexpr std::uint64_t BatchBytes = 64ULL << 20;
+        const auto batch = parallel_ ? std::clamp<std::size_t>(BatchBytes * count / arena_.capacity(), 1, count)
+                                     : count;
+        // 大きな並列表では、持駒違いの記録が多いと件数だけが先に閾値に達する。
+        // 使用量が半分未満なら通常GCを1区画群分延期する。確保失敗時は必ず回収する。
+        if (!force && parallel_ && count_ == LargeShardCount) {
+            std::lock_guard<std::mutex> guard(arena_mutex_);
+            if (arena_.used() < arena_.capacity() / 2) {
+                next_gc_.store(size() + std::max<std::size_t>(1, trigger / 4 / count * batch),
+                               std::memory_order_relaxed);
+                return 0;
+            }
+        }
+        const auto cutoff = force ? std::max(threshold, pressure_threshold_) : threshold;
+        // 通常GCが間に入っても強制GCの一巡判定がずれないようにする。
+        auto& cursor = force ? pressure_cursor_ : cursor_;
+        std::size_t removed = 0, scanned = 0;
+        do {
+            const auto step = std::min({batch, count - scanned, count - cursor});
+            const auto freed = collect_shards(cutoff, cursor, step);
+            cursor = (cursor + step) % count;
+            scanned += step;
+            removed += freed;
+
+            // 1区画群だけでは偏りが大きい。強制GCで実際に一巡したときの
+            // 回収量でのみ次回の閾値を決める。確定・探索中の記録は常に保護する。
+            if (force && threshold) {
+                pressure_removed_ += freed;
+                if (!cursor) {
+                    if (pressure_removed_ < std::max<std::size_t>(1, trigger / 8))
+                        pressure_threshold_ = cutoff + std::min(cutoff, std::numeric_limits<std::size_t>::max() - cutoff);
+                    pressure_removed_ = 0;
+                }
+            }
+            if (!force || scanned == count) break;
+            // 削除件数だけでは共有arenaの空きを保証できない。区画ロックを
+            // 解放してから、再試行するワーカー群のための空きを確認する。
+            if (!full && removed && has_retry_space()) break;
+        } while (scanned < count);
+
+        // 一巡あたりの登録件数は全走査時と同じにする。
+        const auto growth = trigger / (parallel_ ? 4 : 8);
+        const auto interval = growth / count * scanned + growth % count * scanned / count;
+        next_gc_.store(size() + std::max<std::size_t>(1, interval), std::memory_order_relaxed);
+        return removed;
+    }
+
+    std::size_t collect(std::size_t threshold) {
+        return available() ? collect_shards(threshold, 0, shard_count()) : 0;
+    }
+
+    void clear() {
+        if (!shards_) return;
         for (std::size_t i = 0; i < shard_count(); ++i) {
-            auto& shard = shards_[i];
+            for (auto& ptr : shards_[i].published) ptr.store(nullptr, std::memory_order_relaxed);
+            for (auto& table : shards_[i].records) table.reset();
+            for (auto& table : shards_[i].depth_records) table.reset();
+        }
+        size_.store(0, std::memory_order_relaxed);
+        reset_collection();
+    }
+
+   private:
+    // 最大32ワーカーが同時に再試行する場合の目安。連続領域の確保は
+    // 呼び出し側で再試行する。区画ロックを保持したまま呼び出さない。
+    bool has_retry_space() {
+        std::lock_guard<std::mutex> guard(arena_mutex_);
+        return arena_.capacity() - arena_.used() >= 64 * 1024;
+    }
+
+    void reset_collection() {
+        next_gc_.store(0, std::memory_order_relaxed);
+        cursor_ = pressure_cursor_ = pressure_removed_ = pressure_threshold_ = 0;
+    }
+
+    std::size_t collect_shards(std::size_t threshold, std::size_t start, std::size_t count) {
+        std::size_t removed = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            auto& shard = shards_[start + i];
             std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
             if (parallel_) lock.lock();
             for (auto& table : shard.records) if (table) removed += table->collect(threshold);
@@ -414,41 +580,38 @@ class ConcurrentPositionRecordTable {
         return removed;
     }
 
-    void clear() {
-        if (!shards_) return;
-        for (std::size_t i = 0; i < shard_count(); ++i) {
-            for (auto& table : shards_[i].records) table.reset();
-            for (auto& table : shards_[i].depth_records) table.reset();
-        }
-        size_.store(0, std::memory_order_relaxed);
-    }
-
-   private:
-    std::size_t shard_count() const { return single_shard_ ? 1 : ShardCount; }
+    std::size_t shard_count() const { return count_; }
     bool valid(Color attacker) const { return available() && (attacker == BLACK || attacker == WHITE); }
     Shard& shard_for(const HASH_KEY& board, Color attacker) const {
-        if (single_shard_) return shards_[0];
+        if (count_ == 1) return shards_[0];
         // 攻方別の記録は各区画内で分離する。区画は本家と同様、盤面署名で選ぶ。
         (void) attacker;
-        return shards_[shard_index(board)];
+        return shards_[count_ == LargeShardCount ? BoardSignatureHash{}(board) >> 21 : shard_index(board)];
     }
     RecordTable& get_table(Shard& shard, Color attacker) {
         auto& table = shard.records[attacker];
-        if (!table) table.emplace(attacker, &arena_, single_shard_ ? 4096 : 1);
+        if (!table) {
+            table.emplace(attacker, &arena_, search_bucket_limit(arena_.capacity() / shard_count(), parallel_));
+            shard.published[attacker].store(&*table, std::memory_order_release);
+        }
         return *table;
     }
 
     DepthRecordTable* get_depth_table(Shard& shard, Color attacker) {
         auto& table = shard.depth_records[attacker];
-        if (!table) table.reset(new (std::nothrow) DepthRecordTable(attacker, arena_, single_shard_ ? 4096 : 1));
-        return table.get();
+        if (!table) table.emplace(attacker, arena_, (arena_.capacity() / shard_count() / 128) | 1);
+        return &*table;
     }
 
     BoundedArena& arena_;
+    const std::size_t count_;
     std::unique_ptr<Shard[]> shards_;
-    const bool single_shard_;
+    ShardStorage* storage_ = nullptr;
     bool parallel_ = false;
     alignas(64) std::mutex arena_mutex_;
+    std::mutex gc_mutex_;
+    std::size_t cursor_ = 0, pressure_cursor_ = 0, pressure_removed_ = 0, pressure_threshold_ = 0;
+    std::atomic<std::size_t> next_gc_{0};
     // Record insertions update this across shards. Keep those updates off the
     // cache line used by the shared arena lock.
     alignas(64) std::atomic<std::size_t> size_{0};
@@ -538,6 +701,9 @@ class SharedPositionRecordView {
     // GCは共有表全体に対して行う。探索中の記録と確定済みの記録は回収しない。
     std::size_t size() const { return table_.size(); }
     std::size_t collect(std::size_t threshold) { return table_.collect(threshold); }
+    std::size_t collect_if_due(std::size_t threshold, std::size_t trigger, bool force) {
+        return table_.collect_if_due(threshold, trigger, force);
+    }
 
    private:
     Record scoped_probe(const HASH_KEY& board, int remaining, Hand black, Hand white, bool* dominance_hit) const {

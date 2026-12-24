@@ -43,12 +43,12 @@ def main():
             if line.startswith(prefix):
                 return lines
 
-    def easy_mate():
+    def easy_mate(command='go mate 1000 depth 1'):
         send('position sfen ' + EASY)
-        send('go mate 1000 depth 1')
+        send(command)
         lines = until('checkmate ')
         tokens = lines[-1].split()
-        if len(tokens) != 2 or tokens[1] in ('none', 'nomate', 'timeout'):
+        if len(tokens) != 2 or tokens[1] in ('none', 'nomate', 'timeout', 'notimplemented'):
             raise AssertionError(f'expected one-ply mate: {lines}')
 
     try:
@@ -63,6 +63,47 @@ def main():
                 send('setoption name USI_Hash value ' + ('256' if solver == 'GPSdfpn' else '8'))
                 send('isready')
                 until('readyok')
+                if solver == 'GPSdfpn':
+                    send('setoption name PvInterval value 0')
+                    # Stop both immediately after dispatch and during direct search.
+                    for delay in (0, 0.02):
+                        send('position sfen ' + HARD_GPS)
+                        send('go mate infinite')
+                        if delay:
+                            time.sleep(delay)
+                        send('stop')
+                        lines = until('checkmate ')
+                        if lines[-1] != 'checkmate none':
+                            raise AssertionError(f'direct search did not stop: {lines}')
+                        easy_mate('go mate infinite')
+                    # A finite deadline still needs monitoring with PV disabled.
+                    send('position sfen ' + HARD_GPS)
+                    send('go mate 1')
+                    lines = until('checkmate ')
+                    if lines[-1] != 'checkmate timeout':
+                        raise AssertionError(f'expected timeout with PV disabled: {lines}')
+                    easy_mate()
+                    # Replacing a long pending interval must wake the PV thread.
+                    send('setoption name PvInterval value 100000')
+                    easy_mate('go mate infinite')
+                    send('setoption name PvInterval value 10')
+                    send('position sfen ' + HARD_GPS)
+                    send('go mate infinite')
+                    for _ in range(2):
+                        lines = until('info time ')
+                        if any(line.startswith('checkmate ') for line in lines):
+                            raise AssertionError(f'expected periodic PV during search: {lines}')
+                    send('stop')
+                    lines = until('checkmate ')
+                    if lines[-1] != 'checkmate none':
+                        raise AssertionError(f'expected stop after periodic PV: {lines}')
+                    # No periodic output may escape into the idle interval.
+                    time.sleep(0.04)
+                    send('isready')
+                    lines = until('readyok')
+                    if any(line.startswith('info time ') for line in lines):
+                        raise AssertionError(f'PV after search completion: {lines}')
+                    send('setoption name PvInterval value 1000')
                 for _ in range(20):
                     easy_mate()
                 hard = HARD_GPS if solver == 'GPSdfpn' else HARD

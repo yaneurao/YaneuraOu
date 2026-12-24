@@ -25,6 +25,7 @@ enum class OslEscapePhase { Capture = 0, King = 1, BlockMove = 2, BlockDrop = 3 
 struct OslEscapeOrderScratch {
     using Key = std::tuple<int, int, int, int, int, int>;
     std::vector<std::pair<Key, Move>> keyed;
+    std::vector<Move> full_moves;
 };
 
 // 合法な応手を、王手駒の捕獲・玉の移動・合駒に分類する。
@@ -138,24 +139,25 @@ inline std::optional<std::vector<Move>> osl_escape_cheap_order(const Position& p
 }
 
 // 生成順に関係なく、部分幅で各升に試す合駒は歩・香・桂・銀・金・角・飛の順で選ぶ。
-inline void retain_preferred_drops(std::vector<Move>& moves) {
-    constexpr int priority[] = {0, 1, 2, 3, 4, 6, 7, 5};
+// 部分幅を作ったときの選択条件を、全幅で後回しの応手を追加するときにも使う。
+class PreferredDrops {
+    static constexpr unsigned char priority[] = {0, 1, 2, 3, 4, 6, 7, 5};
     std::array<unsigned char, SQ_NB> best{};
-    for (Move move : moves)
-        if (move.is_drop()) {
-            auto& value = best[move.to_sq()];
-            const int rank = priority[move.move_dropped_piece()];
-            if (!value || rank < value) value = rank;
-        }
-    moves.erase(std::remove_if(moves.begin(), moves.end(), [&](Move move) {
-        return move.is_drop() && best[move.to_sq()] != priority[move.move_dropped_piece()];
-    }), moves.end());
-}
+  public:
+    void consider(Move move) {
+        auto& value = best[move.to_sq()];
+        const auto rank = priority[move.move_dropped_piece()];
+        if (!value || rank < value) value = rank;
+    }
+    bool includes(Move move) const {
+        return !move.is_drop() || best[move.to_sq()] == priority[move.move_dropped_piece()];
+    }
+};
 
 // 実戦用。合法応手を捕獲・玉移動・合駒に分け、各群内の生成順は維持する。
 // OSLの駒番号・玉の移動方向は再現しない。後で区間内の優先順位を付ける。
 inline std::vector<Move> defense_phase_order(const Position& pos, const std::vector<Move>& moves,
-                                               std::vector<Move>* reusable_result) {
+                                               std::vector<Move>* reusable_result, PreferredDrops& drops) {
     std::vector<Move> result;
     if (reusable_result) result.swap(*reusable_result);
     result.clear();
@@ -168,10 +170,14 @@ inline std::vector<Move> defense_phase_order(const Position& pos, const std::vec
     for (Move move : moves)
         if (!move.is_drop() && move.from_sq() == king)
             result.push_back(move);
-    for (Move move : moves)
-        if (move.is_drop() || (move.from_sq() != king && !pos.checkers().test(move.to_sq())
-                               && !osl_ignored_unpromotion(move, pos.side_to_move())))
-            result.push_back(move);
+    for (Move move : moves) {
+        if (move.is_drop())
+            drops.consider(move);
+        else if (move.from_sq() == king || pos.checkers().test(move.to_sq())
+                 || osl_ignored_unpromotion(move, pos.side_to_move()))
+            continue;
+        result.push_back(move);
+    }
     return result;
 }
 
@@ -194,30 +200,58 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
     }
     if (last_to != SQ_NB && (last_to < SQ_ZERO || last_to >= SQ_NB))
         return std::nullopt;
-    // 全幅では別の配列へ合成するため、返却先の借用は部分幅だけで行う。
+    // 全幅のときも、合成前の全応手と返却する探索順で別々の領域を再利用する。
+    auto* buffer = full_width ? (scratch ? &scratch->full_moves : nullptr) : reusable_result;
+    PreferredDrops drops;
     std::optional<std::vector<Move>> full;
     if constexpr (Native)
-        full = defense_phase_order(pos, moves, full_width ? nullptr : reusable_result);
+        full = defense_phase_order(pos, moves, buffer, drops);
     else
-        full = osl_escape_generated_order(pos, moves, scratch, full_width ? nullptr : reusable_result);
-    if (!full)
-        return std::nullopt;
-    // 全幅が不要なら、元の応手列は以降使わない。
-    auto cheap = full_width ? *full : std::move(*full);
-    if constexpr (Native)
-        retain_preferred_drops(cheap);
-    else
-        retain_osl_cheap_drops(cheap);
+        full = osl_escape_generated_order(pos, moves, scratch, buffer);
+    if (!full) return std::nullopt;
+    struct RecycleFull {
+        std::vector<Move>* buffer;
+        std::vector<Move>& moves;
+        ~RecycleFull() {
+            if (buffer) {
+                moves.clear();
+                buffer->swap(moves);
+            }
+        }
+    } recycle{full_width ? buffer : nullptr, *full};
     const Square king = pos.square<KING>(pos.side_to_move());
     if (king == SQ_NB)
         return std::nullopt;
+    bool delay = false;
     if (last_to != SQ_NB)
     {
         // 本家と同じ利き数を使い、玉以外の利きの有無も判定する。
         const auto defenders = effect_count(pos, pos.side_to_move(), last_to);
         const bool king_defends = bool(Attacks::kingEffect(king) & last_to);
         const bool non_king = defenders > unsigned(king_defends);
-        const bool delay = defenders && (non_king || !effect_count(pos, ~pos.side_to_move(), last_to));
+        delay = defenders && (non_king || !effect_count(pos, ~pos.side_to_move(), last_to));
+    }
+    const auto in_partial = [&](Move move) {
+        return (!delay || move.to_sq() == last_to) && drops.includes(move);
+    };
+    std::vector<Move> cheap;
+    if (full_width) {
+        if (reusable_result) cheap.swap(*reusable_result);
+        cheap.clear();
+        cheap.reserve(moves.size());
+        if constexpr (Native) {
+            for (Move move : *full)
+                if (in_partial(move)) cheap.push_back(move);
+        } else
+            cheap.assign(full->begin(), full->end());
+    } else {
+        cheap = std::move(*full);
+        if constexpr (Native)
+            cheap.erase(std::remove_if(cheap.begin(), cheap.end(),
+                                       [&](Move move) { return !in_partial(move); }), cheap.end());
+    }
+    if constexpr (!Native) {
+        retain_osl_cheap_drops(cheap);
         if (delay)
             cheap.erase(std::remove_if(cheap.begin(), cheap.end(),
                                        [last_to](Move move) { return move.to_sq() != last_to; }), cheap.end());
@@ -270,13 +304,15 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
     {
         if (!number_and_sort(*full))
             return std::nullopt;
-        // 本家 Dfpn::generateEscape と同じく、重複確認は元の部分応手だけ。
-        // push_back で再確保され得るので、終端は毎回求め直す。
-        for (Move move : *full)
-        {
-            const auto end = cheap.begin() + partial_size;
-            if (std::find(cheap.begin(), end, move) == end)
-                cheap.push_back(move);
+        // 整列しても部分幅の集合は変わらない。実戦用では全手ごとに
+        // 部分応手を先頭から探さず、同じ選択条件で補集合を取り出す。
+        for (Move move : *full) {
+            if constexpr (Native) {
+                if (!in_partial(move)) cheap.push_back(move);
+            } else {
+                const auto end = cheap.begin() + partial_size;
+                if (std::find(cheap.begin(), end, move) == end) cheap.push_back(move);
+            }
         }
     }
     const std::size_t base_size = cheap.size();

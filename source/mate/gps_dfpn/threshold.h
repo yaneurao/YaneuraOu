@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "../../extra/bitop.h"
 #include "proof_disproof.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -18,15 +19,8 @@ inline constexpr std::uint32_t AdHocSumScale = 128;
 
 // OSLのslow_increase: n > 1 のとき、2進数での桁数を返す。
 inline std::uint32_t slow_increase(std::uint32_t n) {
-    if (n <= 1)
-        return 1;
-    std::uint32_t bits = 0;
-    while (n)
-    {
-        ++bits;
-        n >>= 1;
-    }
-    return bits;
+    // 最下位ビットを立てると、0も1桁として扱え、他の値の桁数は変わらない。
+    return 1 + MSB32(n | 1u);
 }
 
 // OSLのADHOC_SUM_RESTRICTION。上限以上の合計や最小値0には適用しない。

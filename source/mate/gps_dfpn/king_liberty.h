@@ -7,7 +7,7 @@
 #include <cassert>
 #include <cstdint>
 
-#include "effect_count.h"
+#include "../../position.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -34,11 +34,29 @@ constexpr auto make_king_direction_mask(bool exclude_edge) {
 inline constexpr auto king_board_direction_mask = make_king_direction_mask(false);
 inline constexpr auto king_interior_direction_mask = make_king_direction_mask(true);
 
+// 玉の逃げ道には利きの有無だけが必要。短い利きで塞がる升では
+// 飛角香の利きを生成しない。馬・龍・玉の近接利きは銀と金に含まれる。
+template<Color Attack>
+inline bool attacks_escape(const Position& pos, Square to, const Bitboard& occupied) {
+    constexpr Color defense = ~Attack;
+    const auto ours = pos.pieces(Attack);
+    if (((Attacks::pawnEffect<defense>(to) & pos.pieces(PAWN))
+         | (Attacks::knightEffect<defense>(to) & pos.pieces(KNIGHT))
+         | (Attacks::silverEffect<defense>(to) & pos.pieces(SILVER_HDK))
+         | (Attacks::goldEffect<defense>(to) & pos.pieces(GOLDS_HDK))) & ours)
+        return true;
+    // 遮蔽物を無視しても届かない遠方駒は、占有に依存する利きを求めず除く。
+    const auto bishops = ours & pos.pieces(BISHOP_HORSE) & Attacks::bishopStepEffect(to);
+    const auto rooks = ours & ((pos.pieces(ROOK_DRAGON) & Attacks::rookStepEffect(to))
+                               | (pos.pieces(LANCE) & Attacks::lanceStepEffect<defense>(to)));
+    return (bishops && (Attacks::bishopEffect(to, occupied) & bishops))
+        || (rooks && (Attacks::rookEffect(to, occupied) & rooks));
+}
+
 // 攻方から見たOSLの方向順 UL,U,UR,L,R,DL,D,DR。
 // 王の移動に伴う遠方駒の利きの伸びも考慮する。
 // exclude_edgeはOSLのEdgeTable::resetEdgeFromLibertyに対応する。
-inline std::uint8_t king_liberty_mask(const Position& pos, Color attack, bool exclude_edge,
-                                      EffectCountCache* effect_cache = nullptr) {
+inline std::uint8_t king_liberty_mask(const Position& pos, Color attack, bool exclude_edge) {
     assert(attack == BLACK || attack == WHITE);
     const Color defense = ~attack;
     const Square king = pos.square<KING>(defense);
@@ -72,9 +90,11 @@ inline std::uint8_t king_liberty_mask(const Position& pos, Color attack, bool ex
         const Piece piece = pos.piece_on(to);
         if (piece != NO_PIECE && color_of(piece) == defense)
             continue;
-        const bool attacked = effect_cache
-          ? effect_cache->king_neighbor_attacked(pos, attack, king, to, occupied)
-          : bool(pos.attackers_to(attack, to, occupied));
+        // 逃げ道には攻方の利きの有無だけが必要。先後の利き数は王手の
+        // 着手先で必要になったときに、玉を戻した占有で求めて共有する。
+        const bool attacked = attack == BLACK ? attacks_escape<BLACK>(pos, to, occupied)
+                                              : attacks_escape<WHITE>(pos, to, occupied);
+        ASSERT_LV5(attacked == bool(pos.attackers_to(attack, to, occupied)));
         if (!attacked)
             result |= std::uint8_t(1u << i);
     }

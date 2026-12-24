@@ -265,6 +265,9 @@ void YaneuraOuEngine::resize_threads() {
 
     // スレッドの用いる評価関数パラメーターが正しいNUMAに属するようにする
     threads.ensure_network_replicated();
+#if defined(USE_ROOT_DFPN)
+    searchOptions.prepare_root_dfpn(options, threads);
+#endif
 
     // 外部からresize_threads()を直接呼んだ場合も、置換表を初期化する。
     if (!deferHashClear)

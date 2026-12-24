@@ -32,7 +32,7 @@ namespace Mate {
 	// 王手がかかっている局面で呼び出してはならない。(この関数は、王手を回避しながらの詰みを探すわけではない)
 	Move mate_1ply(const Position& pos);
 
-#if defined(YANEURAOU_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE) || defined(USE_ROOT_DFPN)
 	// 全合法王手と全合法応手を調べる網羅版。既存の高速版は変更しない。
 	// 高速版の候補を検証して利用し、候補がなければ全王手を調べる。
 	// 攻方が王手されている場合も回避王手を調べ、打歩詰めは合法手から除く。
@@ -304,7 +304,10 @@ namespace Mate::Dfpn
 		const char* config_error() const { return config_error_; }
 
 		// 設定済み条件で探索する。従来の2引数版は既存呼び出しとの互換用。
-		Move mate_dfpn(const Position& pos) {
+		Move mate_dfpn(const Position& pos) { return mate_dfpn_timed(pos, nullptr); }
+
+		// 外部停止も監視側で受ける。詰み探索の時間切れを通常探索のstopに伝播させない。
+		Move mate_dfpn_timed(const Position& pos, const std::atomic_bool* external_stop) {
 			config_error_ = nullptr;
 			if (!config_is_supported()) {
 				config_error_ = "unsupported mate configuration";
@@ -334,9 +337,15 @@ namespace Mate::Dfpn
 			bool timed_out = false;
 			const auto max_ms = std::uint64_t(std::numeric_limits<std::int64_t>::max() / 1000000);
 			const auto duration = std::chrono::milliseconds(std::min<std::uint64_t>(config_.max_time_ms, max_ms));
+			const auto deadline = std::chrono::steady_clock::now() + duration;
 			std::thread timer([&] {
 				std::unique_lock<std::mutex> lock(mutex);
-				if (!cv.wait_for(lock, duration, [&] { return finished; })) {
+				while (!finished) {
+					const auto now = std::chrono::steady_clock::now();
+					if (now >= deadline || (external_stop && external_stop->load())) break;
+					cv.wait_until(lock, external_stop ? std::min(deadline, now + std::chrono::milliseconds(1)) : deadline);
+				}
+				if (!finished) {
 					timed_out = true;
 					dfpn_stop(true);
 				}

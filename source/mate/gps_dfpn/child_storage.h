@@ -3,6 +3,7 @@
 #ifndef GPS_DFPN_CHILD_STORAGE_H_INCLUDED
 #define GPS_DFPN_CHILD_STORAGE_H_INCLUDED
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -15,7 +16,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-inline constexpr std::size_t ChildFixedCapacity = 150;
+inline constexpr std::size_t ChildFixedCapacity = 32;
 
 // Additional state retained by the current YaneuraOu search. OSL's Node does
 // not have these fields; attack and defense use the same storage layout here.
@@ -46,7 +47,8 @@ struct ChildStorage {
     }
     ~ChildStorage() { clear_records(); }
     std::array<const PathRecord*, ChildFixedCapacity> paths;
-    std::array<std::optional<ChildPositionKey>, ChildFixedCapacity> keys{};
+    // 経路表の回収後は、使用中の参照だけを連続領域でまとめて消す。
+    void clear_paths() { std::fill_n(paths.begin(), live_records, nullptr); }
     std::array<std::uint8_t, ChildFixedCapacity> proof_costs;
     std::array<ChildPayload, ChildFixedCapacity> payloads{};
     // 攻方の合流元追跡でのみ参照する。候補選択で使う印と分け、

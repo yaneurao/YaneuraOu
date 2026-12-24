@@ -1,5 +1,7 @@
 # 詰み探索のテスト
 
+`python3 tools/tests/mate/root_dfpn_smoke.py ENGINE EVAL_DIR` は通常のNNUE・SFNN版で、RootDfpnTimeを100msに設定し、1・4スレッドで通常探索への移行、外部停止後の再探索、即詰み、履歴付きのノード指定探索を検査する。
+
 `python3 tools/tests/mate/certificate/test_gps_alternate_proof_dag.py` は、記録された攻方の手が循環するとき別の手を試し、失敗した探索中の局面だけを戻して完成済み局面を再利用する抽象モデルを検査する。攻方の選択と受方の全応手を含む３・４頂点の全グラフについて、経路ごとに全探索するモデルと詰みの有無を照合し、返った証明の全辺と非循環性も確認する。実装の提案を検討するためのモデルであり、エンジンへの実装や、実局面・置換表の更新・メモリ上限・停止時の正しさを検証したものではない。
 
 `python3 tools/tests/mate/certificate/test_gps_fixed_proof_dag.py` は、攻方の証明手を局面ごとに固定し受方の全応手を含む抽象グラフで、完了済み局面を再利用する深さ優先探索と、再利用しない全分岐探索の結果・最長深さを照合する。３・４頂点の全グラフを対象とするモデル検査であり、エンジンの指し手生成、変化する置換表やオラクル、実局面の証明の正しさを検証するものではない。
@@ -30,6 +32,16 @@ python3 tools/tests/mate/certificate/gps_verify_fixed_proof_graph.py ROOT_SFEN_F
 `gps_position_parallel_usi.py MATE_ENGINE` は通常版と研究版の両方で `GPSdfpn` の1・4・16スレッド探索、ノード上限、停止・再開、不詰、手順を反映した現局面からの探索を確認する。`OptimalLine` では各手の最短・最長性と反復を通算したノード上限も検証する。`AnyMate` でノード上限なしの双玉では、近接王手だけでは見逃す局面を含め、短手数探索で得た初手が3手・5手以内の詰みを強制することと、2手短い上限では手順を返さないことも確認する。最後に、従来の手順復元上限を超える `muso016` と、20万ノード上限の `muso099` を１スレッド・Hash 4096 MiBで解き、返答された一筋の合法性と詰み上がりを確認する。この局面の応答待ちには時間上限を設けない。検証にはcshogiとpython-shogiが必要。
 
 `gps_position_parallel_corpus.py ENGINE POSITIONS --output RESULTS` は局面表版の並列ソルバーでSFENを順に解き、返答された1本の手順の合法性・王手・反復・終局をpython-shogiで確認する。片玉SFENも受け付ける。入力は1行1局面で、必要なら `名前<TAB>SFEN` とする。`--threads`、`--hash-mib`、`--nodes`、`--repeat` で条件を指定する。結果はJSON Linesで保存し、未確定や不詰はそのまま記録する。返答手順の検査であり、全応手についての独立証明ではない。エンジンは1プロセスだけ起動し、局面を順次処理する。
+
+`--require-mate` を付けると、未確定・不詰を含め、検証に通る詰み手順が返らなかった場合は終了コード1を返す。JSON Lines の `hash_mib` は指定した USI_Hash、`time_ms` は最後の USI info time（未出力なら null）を表す。
+
+長手数の手動テストには[ミクロコスモスの棋譜](https://github.com/akicho8/bioshogi/blob/master/workbench/microcosmos.kif)の初期局面を使う。Linux で次のように実行する。置換表の 8 GiB に加えてスレッドごとの作業領域が必要なので、他の詰将棋エンジンと同時に走らせない。既定の AnyMate では作意の 1525 手と異なる手順も認める。
+
+```sh
+(ulimit -s 65536 && python3 tools/tests/mate/gps_position_parallel_corpus.py ./ENGINE \
+  tools/tests/mate/data/gps_microcosmos.sfen --threads 32 --hash-mib 8192 \
+  --require-mate --output /tmp/gps-microcosmos.jsonl)
+```
 
 同ツールの `--verify-no-mate-reply` は、不詰と返された両玉局面について、攻方の全合法王手それぞれに「応手後に攻方の合法王手がない」玉方の応手が存在する場合、cshogiで不詰を独立に証明する。結果と応手はJSONの `nomate_proof` に記録する。この方法で証明できない場合は `unresolved` とし、詰みを意味しない。`data/gps_position_no_mate_one_reply.sfen` は、王手が存在しこの方法で証明できる100局面。問題集の局面から手番側の持駒を除いて作成したもので、反復を伴う不詰の安全性を検証するものではない。
 

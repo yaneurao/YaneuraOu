@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../memory.h"
 #include "../mate.h"
 #include "engine_result.h"
 #include "history_bounded_proof.h"
@@ -21,11 +22,11 @@
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
 #include "engine_search.h"
 #endif
-#if defined(YANEURAOU_MATE_ENGINE) && defined(USE_MATE_1PLY)
+#if (defined(YANEURAOU_MATE_ENGINE) || defined(USE_ROOT_DFPN)) && defined(USE_MATE_1PLY)
 #include "quick_root_mate.h"
 #endif
 
-#if defined(USE_MATE_DFPN) && defined(YANEURAOU_MATE_ENGINE)
+#if defined(USE_MATE_DFPN) && (defined(YANEURAOU_MATE_ENGINE) || defined(USE_ROOT_DFPN))
 namespace YaneuraOu::Mate::GpsDfpn {
 
 // Executorは既存の待機スレッドを使い、全タスクの終了を待って戻る。
@@ -51,6 +52,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     bool set_shared_mate_table(SharedMateTable* table) override { shared_table_ = table; return true; }
     void set_parallel_executor(std::size_t count, PositionParallelExecutor executor) {
         workers_ = std::min<std::size_t>(count, 32);
+        positions_.trim(workers_);
         executor_ = std::move(executor);
     }
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
@@ -58,12 +60,48 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     // 常に根の構造と合計ノード数を検査し、共有arenaは表予算以下に制限する。
     void set_cycle_fallback_study(CycleFallbackConfig config) { cycle_fallback_ = config; }
 #endif
+    // isreadyで呼ぶ。Threads変更時も残ったワーカーはそのまま使う。
+    bool prepare_workers() {
+        group_.workers.reserve(workers_);
+        group_.worker_table_limits.reserve(workers_);
+        const auto plan = position_parallel_arena_plan(table_bytes_, workers_);
+        return positions_.prepare(workers_)
+            && shards_.prepare(plan ? plan->position_record_bytes : 0, workers_ > 1);
+    }
     void alloc(std::size_t size_mb) override {
         constexpr std::size_t MB = 1024 * 1024;
-        table_bytes_ = size_mb > std::numeric_limits<std::size_t>::max() / MB
-                     ? std::numeric_limits<std::size_t>::max() : size_mb * MB;
+        const auto bytes = size_mb > std::numeric_limits<std::size_t>::max() / MB
+                         ? std::numeric_limits<std::size_t>::max() : size_mb * MB;
+        if (bytes && bytes == table_bytes_) return;
+        storage_.reset();
+        table_bytes_ = bytes;
+        if (!bytes) {
+            shards_.reset();
+            positions_.trim(0);
+            group_ = {};
+        }
+    }
+    // USIではisready時に確保する。直接呼び出す場合は初回探索時にも確保可能。
+    bool prepare_storage() {
+        if (!storage_) {
+            const auto alignment = BoundedArena::allocation_alignment();
+            const auto bytes = table_bytes_ - table_bytes_ % alignment;
+            // 通常探索のTTと同じ大ページ対応を使う。端数の切り上げで
+            // USI_Hashを超えないよう、2MiB単位の領域だけを対象にする。
+            constexpr std::size_t page = 2 * 1024 * 1024;
+            if (bytes && bytes % page == 0 && bytes <= std::numeric_limits<std::size_t>::max() - page)
+                storage_.reset(static_cast<unsigned char*>(aligned_large_pages_alloc(bytes)));
+            storage_.get_deleter().large = bool(storage_);
+            if (!storage_)
+                storage_.reset(static_cast<unsigned char*>(std_aligned_alloc(alignment, bytes)));
+        }
+        return bool(storage_);
     }
     void alloc_by_nodes_limit(std::size_t nodes_limit) override {
+        storage_.reset();
+        shards_.reset();
+        positions_.trim(0);
+        group_ = {};
         constexpr std::size_t BytesPerNode = 512;
         table_bytes_ = nodes_limit > std::numeric_limits<std::size_t>::max() / BytesPerNode
                      ? std::numeric_limits<std::size_t>::max() : nodes_limit * BytesPerNode;
@@ -71,7 +109,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     void set_hash_table(MateHashTable*) override {}
     void set_max_game_ply(int max_game_ply) override { max_game_ply_ = max_game_ply; }
     Move mate_dfpn(const Position& root, u64 node_limit) override {
-        progress_.reset();
+        // 根の短手数探索とOptimalLineは単独。並列探索に進むときだけ残りを初期化する。
+        progress_.reset(1);
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
         cycle_progress_.reset();
 #endif
@@ -92,11 +131,17 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             reason_ = "GPS parallel position search with prior history is unsupported";
             return Move::none();
         }
-        if (!executor_ || !workers_ || !position_parallel_arena_plan(table_bytes_)) {
+        if (!executor_ || !workers_ || !position_parallel_arena_plan(table_bytes_, workers_)) {
             reason_ = "GPS parallel worker configuration unavailable";
             return Move::none();
         }
+#if defined(YANEURAOU_MATE_ENGINE)
         const auto capacity = from_root ? Position::MAX_HIST - 1 : root.remaining_state_capacity();
+#else
+        // 通常探索では必ず根を別のPositionの履歴先頭へコピーする。
+        if (!from_root) return Move::none();
+        const auto capacity = Position::MAX_HIST - 1;
+#endif
         if (capacity < 3) {
             reason_ = "GPS depth limit reached";
             return Move::none();
@@ -113,7 +158,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         // 局面表の証明手には最短性の保証がない。OptimalLine では浅い
         // 手数から全応手を検証し、各反復で停止フラグとノード予算を共有する。
         if (config_set_ && config_.goal == Dfpn::MateGoal::OptimalLine) {
-            auto pos = std::unique_ptr<Position>(new (std::nothrow) Position);
+            auto* pos = positions_.get(0);
             if (!pos || !pos->copy_mate_root_from(root, depth)) {
                 out_of_memory_.store(!pos, std::memory_order_relaxed);
                 reason_ = "GPS optimal line root copy failed";
@@ -142,7 +187,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             && shared_table_->probe_no_checks(root.key(), root.side_to_move()) >= 0
             && !stop.load(std::memory_order_relaxed))
             return Move::null();
-        // 表はこの探索で一度だけ確保する。Node上限はワーカー群全体に分配する。
+        // Node上限はワーカー群全体に分配する。
         ShortSearchConfig search_config;
         search_config.proof_tree_oracle_fallback = true;
         search_config.shared_hints = shared_table_;
@@ -152,7 +197,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         // 使うleaf探索も従来経路に任せる。根以前の履歴は上で確認済み。
         if (!node_limit && !shared_table_ && need_pv && depth > 0
             && root.square<KING>(BLACK) != SQ_NB && root.square<KING>(WHITE) != SQ_NB) {
-            auto pos = std::unique_ptr<Position>(new (std::nothrow) Position);
+            auto* pos = positions_.get(0);
             if (pos && pos->copy_mate_root_from(root, 5)) {
                 auto line = QuickRootMate(stop).probe(*pos, depth);
                 if (!line.empty()) {
@@ -176,27 +221,37 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         // 復元も探索予算に含める。上限なしの場合はワーカーに渡る上限も無制限。
         search_config.proof_tree_uses_search_budget = true;
         search_config.proof_tree_strict_twofold = true;
-        // 局面表版では固定証明グラフを先に試し、未完成なら従来復元へ戻す。
-        search_config.fixed_proof_graph = true;
-        // 安い応手から探索し、記録手で証明できないときは別の王手も試す。
         search_config.osl_partial_defense = true;
         search_config.native_move_generation = true;
+        // USIのhashfullはarena使用量から求める。担当登録・保存のたびに
+        // 診断専用の最大件数を求めると、全ワーカーが共有件数を読み直す。
+        search_config.track_position_peak = workers_ <= 1;
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
+        // 局面表版では固定証明グラフを先に試し、未完成なら従来復元へ戻す。
+        search_config.fixed_proof_graph = true;
 #if !defined(LONG_EFFECT_LIBRARY) && defined(USE_MATE_1PLY)
         // 片玉の近接1手詰め候補。16は難問集での実験値で、浅い部分の
         // 探索順が変わることによる悪化を抑えるための性能上の閾値。
         search_config.single_king_quick_min_depth = 16;
 #endif
         search_config.fixed_proof_alternate_checks = true;
+#endif
         // 明示された手数内の反証は無制限の不詰ではない。表は残り手数と
         // 持駒を分け、返却前の経路を考慮した証明確認も引き続き必須とする。
         if (max_game_ply_ > 0) {
             search_config.depth_scoped_records = true;
             search_config.depth_frontier_refutation = true;
         }
-        const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
-                                                                    node_limit, depth,
-                                                                    std::numeric_limits<u64>::max(), &stop, search_config,
-                                                                    &progress_, from_root);
+        // 表の記録は毎回破棄し、確保済みの領域だけを次の探索にも使う。
+        if (!prepare_storage()) {
+            out_of_memory_.store(true, std::memory_order_relaxed);
+            reason_ = "GPS table storage allocation failed";
+            return Move::none();
+        }
+        group_ = run_position_parallel_with_arena_budget(
+          root, table_bytes_, workers_, executor_, node_limit, depth, std::numeric_limits<u64>::max(),
+          &stop, search_config, &progress_, from_root, storage_.get(), &positions_, &shards_, std::move(group_));
+        const auto& group = group_;
         if (!group.started) {
             out_of_memory_.store(true, std::memory_order_relaxed);
             reason_ = "GPS parallel worker group could not start";
@@ -207,7 +262,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
                 if (worker.status == DfpnStatus::TableLimit)
                     out_of_memory_.store(true, std::memory_order_relaxed);
             if (!stop.load(std::memory_order_relaxed))
-                reason_ = incomplete_search_reason(group.workers);
+                reason_ = incomplete_search_reason(group.workers, group.position_allocation_failed);
             return Move::none();
         }
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
@@ -225,6 +280,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             const auto max_expanded = static_cast<std::size_t>(
               std::min<u64>(cycle_fallback_.max_states, remaining));
             const auto bytes = std::min(table_bytes_, cycle_fallback_.shared_arena_bytes);
+            storage_.reset(); // 研究用グラフと表の領域を二重に確保しない。
             CycleGraphStatus cycle_status;
             {
                 BoundedArena arena(bytes, &cycle_progress_.arena_used, &cycle_progress_.arena_peak);
@@ -241,7 +297,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
 #endif
         EngineResult result;
         {
-            auto validation_pos = std::unique_ptr<Position>(new (std::nothrow) Position);
+            // executorは全ワーカーの終了を待つ。検証前に根をコピーし直す。
+            auto* validation_pos = positions_.get(0);
             if (!validation_pos) {
                 out_of_memory_.store(true, std::memory_order_relaxed);
                 reason_ = "GPS result validation could not allocate a position";
@@ -310,7 +367,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     CycleGraphProgress cycle_progress_{};
 #endif
     // 複数ワーカーで異なる理由が混ざった場合、単一の原因と断定しない。
-    static const char* incomplete_search_reason(const std::vector<DfpnResult>& workers) {
+    static const char* incomplete_search_reason(const std::vector<DfpnResult>& workers,
+                                                bool position_allocation_failed = false) {
         unsigned causes = 0;
         for (const auto& worker : workers) {
             switch (worker.status) {
@@ -327,7 +385,25 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
                        ? "GPS parallel worker node limit reached (budget split between workers)"
                        : "GPS parallel search node limit reached";
         case 2: return "GPS parallel search depth limit reached";
-        case 4: return "GPS parallel search table limit reached";
+        case 4: {
+            // GCで回復した確保失敗も含むので、最終的な停止原因とは断定しない。
+            unsigned failed = position_allocation_failed ? 1 : 0;
+            for (const auto& worker : workers) {
+                if (worker.path_allocation_failed) failed |= 2;
+                if (worker.twin_allocation_failed) failed |= 4;
+            }
+            static constexpr const char* reasons[] = {
+                "GPS parallel search table limit reached",
+                "GPS table limit reached; allocation failures observed in position",
+                "GPS table limit reached; allocation failures observed in path",
+                "GPS table limit reached; allocation failures observed in position, path",
+                "GPS table limit reached; allocation failures observed in twin",
+                "GPS table limit reached; allocation failures observed in position, twin",
+                "GPS table limit reached; allocation failures observed in path, twin",
+                "GPS table limit reached; allocation failures observed in position, path, twin",
+            };
+            return reasons[failed];
+        }
         case 8: return "GPS parallel search encountered an unsupported case";
         case 0:
         case 16: return "GPS parallel search did not resolve the position";
@@ -352,6 +428,17 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         }
         return "GPS parallel result could not be validated";
     }
+    struct StorageDeleter {
+        bool large = false;
+        void operator()(unsigned char* memory) const {
+            if (large) aligned_large_pages_free(memory);
+            else std_aligned_free(memory);
+        }
+    };
+    std::unique_ptr<unsigned char, StorageDeleter> storage_{nullptr, StorageDeleter{}};
+    WorkerPositions positions_;
+    PositionParallelResult group_;
+    ConcurrentPositionRecordTable::ShardStorage shards_;
     PositionParallelExecutor executor_;
     SharedMateTable* shared_table_ = nullptr;
     std::size_t workers_ = 0, table_bytes_ = 0;

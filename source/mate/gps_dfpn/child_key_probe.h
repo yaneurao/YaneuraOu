@@ -14,18 +14,8 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 本家Node::hashesに対応する子局面キー。指し手が差し替えられた場合は使わない。
-struct ChildPositionKey {
-    HASH_KEY board;
-    std::array<Hand, COLOR_NB> stands;
-    Color turn;
-    Move move;
-    ChildPositionKey(Move m, const PredecessorKey& key) :
-        board(key.board), stands(key.stands), turn(key.turn), move(m) {}
-    PredecessorKey position() const { return {board, stands, turn}; }
-};
-
 // 本家同様、実際に着手せず子のキーを計算する。
+// 合流元の追跡時には親局面と指し手から再計算し、各深さの子配列には残さない。
 // 保存手がある場合は、呼び出し側で実着手して合法手検査を行う。
 // 共有表では、記録と優越フラグを同じロック内でコピーする。
 template<typename Records>

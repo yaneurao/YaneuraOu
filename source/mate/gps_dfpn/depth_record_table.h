@@ -35,7 +35,7 @@ struct DepthBoardKeyHash {
 class DepthRecordTable {
    public:
     DepthRecordTable(Color attack, BoundedArena& arena, std::size_t initial_bucket_limit = 4096)
-        : attack_(attack), arena_(arena), records_(&arena, initial_bucket_limit) {
+        : attack_(attack), arena_(arena), records_(&arena, initial_bucket_limit, true) {
         assert(attack == BLACK || attack == WHITE);
     }
 

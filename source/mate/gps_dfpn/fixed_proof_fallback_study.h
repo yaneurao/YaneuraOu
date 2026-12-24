@@ -28,7 +28,7 @@ struct FixedProofFallbackResult {
 // 個別上限に達しても合計予算が残れば、従来復元に進む。
 // arenaは呼び出し元が用意し、従来復元に移る前にグラフ表を解放する。
 // 既存の手順復元と同じく、呼び出し前後で局面を維持する。
-template<typename Records, bool TryAlternates = false>
+template<typename Records, bool TryAlternates = false, bool ExclusiveArena = false>
 FixedProofFallbackResult fixed_proof_with_fallback_study(
   Position& pos, const Records& records, const Record& root, int max_plies,
   std::uint64_t node_limit, BoundedArena& arena, const std::atomic<bool>* stop = nullptr,
@@ -48,7 +48,7 @@ FixedProofFallbackResult fixed_proof_with_fallback_study(
         FixedProofDagStudy<Records, TryAlternates> graph;
         result.graph_attempted = true;
         const auto graph_limit = graph_node_limit ? std::min(graph_node_limit, node_limit) : node_limit;
-        auto proof = graph.run(pos, records, root, max_plies, graph_limit, arena, stop, progress
+        auto proof = graph.template run<ExclusiveArena>(pos, records, root, max_plies, graph_limit, arena, stop, progress
 #if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
                                , sink
 #endif

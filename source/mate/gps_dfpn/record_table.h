@@ -19,14 +19,17 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 // 攻方と駒の総数が同じ探索に使う。盤面キーは手番を含み、手駒を含まない。
-// 同期や並列探索時の記録の統合は未実装であり、単一スレッド専用。
+// 並列時の同期は呼び出し側で行う。
 class RecordTable {
     using Table = OslArenaMap<RecordList>;
     using Tables = std::array<Table, 256>;
 
    public:
-    explicit RecordTable(Color attack, BoundedArena* record_arena = nullptr, std::size_t initial_bucket_limit = 4096)
+    explicit RecordTable(Color attack, BoundedArena* record_arena = nullptr, std::size_t initial_bucket_limit = SIZE_MAX)
         : attack_(attack), record_arena_(record_arena),
+          // 小さい区画では先取りによる容量圧迫を避ける。盤面索引と同じ4096バケットが境界。
+          record_batch_(initial_bucket_limit >= 4096 && record_arena && record_arena->capacity() >= 4096 * 128
+                          ? record_arena : nullptr),
           tables_(record_arena ? nullptr : std::make_unique<Tables>()), bounded_(record_arena, initial_bucket_limit) {
         assert(attack == BLACK || attack == WHITE);
     }
@@ -52,7 +55,8 @@ class RecordTable {
         RecordList* list = table_for(board).get_or_create(board);
         if (!list) return false;
         bool added = false;
-        const bool stored = list->store_merged(value, parallel, leaving, output, record_arena_, &added);
+        const bool stored = list->store_merged(value, parallel, leaving, output, record_arena_, &added,
+                                               parallel ? record_batch_.enabled() : nullptr);
         size_ += added;
         if (inserted) *inserted = added;
         if (!stored && list->empty()) table_for(board).erase(board);
@@ -60,23 +64,28 @@ class RecordTable {
     }
 
     bool set_working(const HASH_KEY& board, Hand black, Hand white, std::uint32_t bit, bool working,
-                     const Record* initial, bool* inserted) {
+                     const Record* initial, bool* inserted, RecordList** pinned = nullptr) {
         if (inserted) *inserted = false;
         auto& table = table_for(board);
         auto* list = working ? table.get_or_create(board) : table.find(board);
         if (!list) return false;
         bool added = false;
-        const bool success = list->set_working(black, white, bit, working, initial, record_arena_, &added);
+        const bool success = list->set_working(black, white, bit, working, initial, record_arena_, &added,
+                                              record_batch_.enabled());
         size_ += added;
         if (inserted) *inserted = added;
-        if (!success && list->empty()) table_for(board).erase(board);
+        if (success && working && pinned) *pinned = list;
+        if (!success && list->empty()) table.erase(board);
         return success;
     }
 
+    bool definitely_empty(const HASH_KEY& board) const { return bounded_.definitely_empty(board); }
+
     Record probe(const HASH_KEY& board, Hand black, Hand white, bool* dominance_hit = nullptr) const {
         const auto* list = find(board);
+        if (list) return list->probe(attack_, black, white, dominance_hit);
         if (dominance_hit) *dominance_hit = false;
-        return list ? list->probe(attack_, black, white, dominance_hit) : Record(black, white);
+        return Record(black, white);
     }
 
     bool probe_exact(const HASH_KEY& board, Hand black, Hand white, Record& result) const {
@@ -162,6 +171,7 @@ class RecordTable {
     }
 
     std::size_t collect(std::size_t threshold) {
+        record_batch_.clear();
         std::size_t removed = 0;
         const auto collect_list = [&](RecordList& list) {
             removed += list.collect(threshold);
@@ -189,6 +199,7 @@ class RecordTable {
                 table.reserve((count + tables_->size() - 1) / tables_->size());
     }
     void clear() {
+        record_batch_.clear();
         if (record_arena_)
             bounded_.clear();
         else
@@ -206,6 +217,7 @@ class RecordTable {
     const Table& table_for(const HASH_KEY& board) const { return record_arena_ ? bounded_ : (*tables_)[table_index(board)]; }
     Color attack_;
     BoundedArena* record_arena_;
+    detail::RecordBatch record_batch_;
     // The bounded implementation has its own index and never uses these maps.
     // Keep them out of each shared shard; allocate them only for the unbounded table.
     std::unique_ptr<Tables> tables_;

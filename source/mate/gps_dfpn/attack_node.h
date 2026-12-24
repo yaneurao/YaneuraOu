@@ -41,7 +41,7 @@ class AttackChildren {
         bool history_blocked = false;
     };
    private:
-    // 本家のDfpnMaxUniqMovesと同じ150手分の固定配列。
+    // 長い手順でも各深さの作業領域を抑えるため、先頭の候補だけを固定配列に置く。
     // それを超える局面だけ、別領域に残りの子を保持する。
     static constexpr std::size_t FixedCapacity = ChildFixedCapacity;
     using Storage = ChildStorage;
@@ -58,8 +58,7 @@ class AttackChildren {
         Ref<bool> pawn_foul;
         Ref<unsigned> working;
         Ref<std::optional<ProofDisproof>> before_loop;
-        Ref<std::optional<ChildPositionKey>> child_key;
-        operator AttackChild() const { return {record, path, proof_cost, pawn_foul, working, before_loop, child_key}; }
+        operator AttackChild() const { return {record, path, proof_cost, pawn_foul, working, before_loop}; }
     };
     template<bool Const> struct Reference {
         using MoveRef = std::conditional_t<Const, const Move&, Move&>;
@@ -120,6 +119,10 @@ class AttackChildren {
         assert(i < size_);
         return i < FixedCapacity ? fixed_->moves[i] : overflow_[i - FixedCapacity].move;
     }
+    void clear_paths() {
+        if (fixed_) fixed_->clear_paths();
+        for (auto& child : overflow_) child.state.path = nullptr;
+    }
     void reserve(std::size_t n) {
         if (n && !fixed_) fixed_.reset(new Storage);
         if (n > FixedCapacity) overflow_.reserve(n - FixedCapacity);
@@ -131,7 +134,7 @@ class AttackChildren {
             if (size_ >= FixedCapacity) overflow_.pop_back();
             else {
                 // OSL FixedCapacityVector::clear() destroys active records but
-                // does not overwrite the unused move, path, key or cost slots.
+                // does not overwrite the unused move, path or cost slots.
                 // push_back() assigns every slot before it becomes visible.
                 assert(fixed_->live_records == size_ + 1);
                 fixed_->record(--fixed_->live_records).~Record();
@@ -152,7 +155,7 @@ class AttackChildren {
         push_back(child.move, std::move(child.state), child.skipped, child.history_blocked);
     }
     // 子の各配列へ直接移し、中間のChildによるRecordのmoveを避ける。
-    // 通常の展開は reserve 済み。初回確保と151手目以降の処理だけを分離する。
+    // 通常の展開は reserve 済み。初回確保と固定容量を超えた候補の処理だけを分離する。
     FORCE_INLINE void push_back(Move move, AttackChild&& state, bool skipped = false, bool history_blocked = false) {
         if (!fixed_) reserve(1);
         const auto i = size_;
@@ -164,13 +167,12 @@ class AttackChildren {
         storage.moves[i] = move;
         assert(storage.live_records == i);
         ::new (static_cast<void*>(&storage.records[i])) Record(std::move(state.record));
-        ++storage.live_records;
+        storage.live_records = i + 1;
         storage.paths[i] = state.path;
-        storage.keys[i] = state.child_key;
         storage.proof_costs[i] = state.proof_cost;
         storage.payloads[i] = {state.pawn_foul, skipped, history_blocked, state.working};
         storage.before_loop[i] = state.before_loop;
-        ++size_;
+        size_ = i + 1;
     }
    private:
     void append_overflow(Move move, AttackChild&& state, bool skipped, bool history_blocked) {
@@ -183,24 +185,24 @@ class AttackChildren {
         if (i >= FixedCapacity) {
             auto& c = overflow_[i - FixedCapacity];
             return {c.move, {c.state.record, c.state.path, c.state.proof_cost, c.state.pawn_foul,
-                             c.state.working, c.state.before_loop, c.state.child_key}, c.skipped, c.history_blocked};
+                             c.state.working, c.state.before_loop}, c.skipped, c.history_blocked};
         }
         auto& p = fixed_->payloads[i];
-        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, fixed_->before_loop[i], fixed_->keys[i]}, p.skipped, p.history_blocked};
+        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, fixed_->before_loop[i]}, p.skipped, p.history_blocked};
     }
     // 攻方の子選択では、OSL のように必要な配列だけを読む。
-    // 別関数のままだと毎回、未使用の子キー等を含む全参照が実体化する。
+    // 別関数のままだと毎回、未使用のメンバーを含む全参照が実体化する。
     FORCE_INLINE Reference<true> fixed_child(std::size_t i) const {
         assert(i < size_ && i < FixedCapacity);
         const auto& p = fixed_->payloads[i];
-        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, fixed_->before_loop[i], fixed_->keys[i]}, p.skipped, p.history_blocked};
+        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, fixed_->before_loop[i]}, p.skipped, p.history_blocked};
     }
     FORCE_INLINE Reference<true> operator[](std::size_t i) const {
         assert(i < size_);
         if (i >= FixedCapacity) {
             const auto& c = overflow_[i - FixedCapacity];
             return {c.move, {c.state.record, c.state.path, c.state.proof_cost, c.state.pawn_foul,
-                             c.state.working, c.state.before_loop, c.state.child_key}, c.skipped, c.history_blocked};
+                             c.state.working, c.state.before_loop}, c.skipped, c.history_blocked};
         }
         return fixed_child(i);
     }
@@ -257,7 +259,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
                                       bool allow_duplicate_moves = false,
                                       bool osl_raw_record_order = false,
                                       std::vector<Move>* reusable_checks = nullptr,
-                                      Record* preprobed_record = nullptr) {
+                                      Record* preprobed_record = nullptr, bool native_order = false) {
     assert(path.turn() == pos.side_to_move());
     AttackNode node;
     node.allow_duplicate_moves = allow_duplicate_moves;
@@ -381,9 +383,9 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
             continue;
         }
         // 局面表の照会結果で直接初期化する。空の optional への代入では
-        // 子ごとに記録・経路・キーの移し替えと一時オブジェクトの破棄が残る。
+        // 子ごとに記録と経路の移し替えと一時オブジェクトの破棄が残る。
         auto child = history ? std::optional<AttackChild>{}
-                             : probe_attack_child(pos, move, records, paths, &liberty_mask, true, &effect_cache);
+                             : probe_attack_child(pos, move, records, paths, &liberty_mask, true, &effect_cache, native_order);
         if (history)
         {
             auto probed = probe_history_attack_child(pos, move, remaining - 1, *history, &liberty_mask);
@@ -417,7 +419,8 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
             node.status = AttackNodeStatus::Unsupported;
             return node;
         }
-        if (!history && !child->record.proof_disproof.is_final() && child->record.node_count == 0)
+        // 通常探索は次点に比例して閾値を広げるので、未探索の子の平均は不要。
+        if (!native_order && !history && !child->record.proof_disproof.is_final() && child->record.node_count == 0)
         {
             frontier_sum += child->record.proof_disproof.proof();
             ++frontier_count;
@@ -456,7 +459,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
         if (node.status != AttackNodeStatus::Ready)
             return node;
     }
-    if (!history)
+    if (!native_order && !history)
         node.initial_frontier_average = static_cast<std::uint32_t>(frontier_count ? frontier_sum / frontier_count : 1);
     return node;
 }

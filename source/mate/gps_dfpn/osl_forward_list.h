@@ -4,11 +4,40 @@
 
 #include <cstddef>
 #include <new>
+#include <memory>
 #include <utility>
 
 #include "bounded_arena.h"
 
 namespace YaneuraOu::Mate::GpsDfpn::detail {
+
+// 同じ局面表の区画内で持駒リストの未構築ノードを共有する。
+// 各ノードの所有者はarenaのまま。区画ロックの外では操作しない。
+class RecordBatch {
+    BoundedArena* arena_;
+    void* slots_[BoundedArena::PositionBatchSize];
+    std::size_t count_ = 0;
+    std::size_t bytes_ = 0;
+   public:
+    explicit RecordBatch(BoundedArena* arena) : arena_(arena) {}
+    RecordBatch(const RecordBatch&) = delete;
+    RecordBatch& operator=(const RecordBatch&) = delete;
+    ~RecordBatch() { clear(); }
+    RecordBatch* enabled() { return arena_ ? this : nullptr; }
+    void clear() {
+        if (!count_) return;
+        arena_->release_batch(slots_, count_);
+        count_ = 0;
+    }
+    void* take(BoundedArena* arena, std::size_t bytes) {
+        if (arena != arena_ || (count_ && bytes_ != bytes)) return nullptr;
+        if (!count_) {
+            bytes_ = bytes;
+            count_ = arena_->allocate_batch(slots_, bytes);
+        }
+        return count_ ? slots_[--count_] : nullptr;
+    }
+};
 
 // 標準コンテナの allocator::allocate は失敗時に nullptr を返せない。
 // Hash の上限は通常の終了条件なので、確保できたノードだけを連結する。
@@ -24,11 +53,15 @@ class OslForwardList {
     struct Iterator {
         N* node;
         auto& operator*() const { return node->value; }
+        auto* operator->() const { return &node->value; }
+        bool operator==(Iterator other) const { return node == other.node; }
         Iterator& operator++() { node = node->next; return *this; }
         bool operator!=(Iterator other) const { return node != other.node; }
     };
 
    public:
+    using iterator = Iterator<Node>;
+    using const_iterator = Iterator<const Node>;
     OslForwardList() = default;
     OslForwardList(OslForwardList&& other) noexcept :
         head_(std::exchange(other.head_, nullptr)), arena_(other.arena_) {}
@@ -46,16 +79,21 @@ class OslForwardList {
         return n;
     }
     bool accepts(BoundedArena* arena) const { return !head_ || arena_ == arena; }
+    BoundedArena* arena() const { return arena_; }
+    void bind_empty(BoundedArena* arena) { assert(empty()); arena_ = arena; }
     template<typename... Args>
     bool emplace_front(BoundedArena* arena, Args&&... args) {
-        if (!accepts(arena) || (arena && !arena->reserve_external(sizeof(Node)))) return false;
-        auto* node = new (std::nothrow) Node(head_, std::forward<Args>(args)...);
-        if (!node) {
-            if (arena) arena->release_external(sizeof(Node));
-            return false;
-        }
+        return emplace_batch(arena, nullptr, std::forward<Args>(args)...);
+    }
+    template<typename... Args>
+    bool emplace_batch(BoundedArena* arena, RecordBatch* batch, Args&&... args) {
+        static_assert(alignof(Node) <= BoundedArena::allocation_alignment());
+        if (!accepts(arena)) return false;
+        void* storage = batch ? batch->take(arena, sizeof(Node)) : nullptr;
+        if (!storage) storage = arena ? arena->allocate(sizeof(Node)) : ::operator new(sizeof(Node), std::nothrow);
+        if (!storage) return false;
+        head_ = ::new (storage) Node(head_, std::forward<Args>(args)...);
         arena_ = arena;
-        head_ = node;
         return true;
     }
     void pop_front() { erase(head_); }
@@ -66,24 +104,28 @@ class OslForwardList {
             if (match((*p)->value)) { erase(*p); return true; }
         return false;
     }
-    // 本家のGCと同じく先頭以外を走査してから先頭を判定する。
-    template<typename F>
-    std::size_t collect(F removable) {
-        if (!head_) return 0;
+    // GCで残った最古の要素は、参照されていなければ盤面索引内の空き枠へ移す。
+    template<typename F, typename MoveLast>
+    std::size_t collect(F removable, MoveLast move_last) {
         std::size_t count = 0;
-        for (auto** p = &head_->next; *p; ) {
-            if (removable((*p)->value)) { erase(*p); ++count; }
-            else p = &(*p)->next;
+        Node** last = nullptr;
+        for (auto** link = &head_; *link;) {
+            if (removable((*link)->value)) { erase(*link); ++count; }
+            else {
+                last = link;
+                link = &(*link)->next;
+            }
         }
-        if (removable(head_->value)) { pop_front(); ++count; }
+        if (last && move_last((*last)->value, count)) erase(*last);
         return count;
     }
    private:
     void erase(Node*& link) {
         Node* old = link;
         link = old->next;
-        delete old;
-        if (arena_) arena_->release_external(sizeof(Node));
+        old->~Node();
+        if (arena_) arena_->release(old);
+        else ::operator delete(old);
     }
     Node* head_ = nullptr;
     BoundedArena* arena_ = nullptr;

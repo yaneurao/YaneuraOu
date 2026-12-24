@@ -21,9 +21,10 @@ namespace YaneuraOu::Mate::GpsDfpn {
 class PathTable {
    public:
     explicit PathTable(Color attack, BoundedArena* twin_arena = nullptr, BoundedArena* record_arena = nullptr,
-                       bool retain_empty_boards = true) :
-        attack_(attack), twin_arena_(twin_arena), record_arena_(record_arena), table_(record_arena),
-        retain_empty_boards_(retain_empty_boards) {
+                       bool retain_empty_boards = true, bool parallel = false) :
+        attack_(attack), twin_arena_(twin_arena), record_arena_(record_arena),
+        table_(record_arena, record_arena ? search_bucket_limit(record_arena->capacity(), parallel) : SIZE_MAX),
+        retain_empty_boards_(retain_empty_boards && !record_arena) {
         assert(attack == BLACK || attack == WHITE);
     }
 
@@ -52,7 +53,17 @@ class PathTable {
         const auto* list = find(board);
         return list ? list->probe(black) : nullptr;
     }
-    void prefetch_bucket_head(const HASH_KEY& board) const { table_.prefetch_bucket_head(board); }
+    // 各探索スレッドの経路表は、子の局面表照会中には変化しない。
+    using BucketHead = OslArenaMap<PathList>::BucketHead;
+    // 固定表だけは先頭が空なら照会終了。互換表は先読みの戻り値を使えない。
+    bool known_empty(BucketHead first) const { return !first && record_arena_; }
+    BucketHead prefetch_bucket_head(const HASH_KEY& board) const {
+        return table_.prefetch_bucket_head(board);
+    }
+    const PathRecord* probe_from(BucketHead first, const HASH_KEY& board, Hand black) const {
+        const auto* list = table_.find_from(first, board);
+        return list ? list->probe(black) : nullptr;
+    }
 
     Color attack() const { return attack_; }
     bool may_repeat(const HASH_KEY& board, Hand black) const {
@@ -61,7 +72,7 @@ class PathTable {
     }
 
     std::size_t size() const { return size_; }
-    // 本家の経路表はGC後に記録がなくなっても盤面キーを残す。
+    // 上限付き表では空の盤面キーも回収する。
     bool has_board_entry(const HASH_KEY& board) const { return find(board) != nullptr; }
     std::size_t twin_count() const { return twin_count_; }
 
@@ -80,8 +91,7 @@ class PathTable {
     // メモリ使用率に応じた追加の閾値調整は、ソルバー側で判断する。
     std::size_t collect() {
         std::size_t removed = 0, removed_twins = 0;
-        // 本家と同様、既定では記録を回収しても盤面キー自体は保持する。
-        // 訪問履歴だけを保持する研究用表は、容量を再利用するためキーも回収する。
+        // 無制限の本家互換表だけが空キーを保持する。固定領域では残すと新規局面が入らなくなる。
         table_.erase_if([&](PathList& list) {
             removed += list.collect(gc_threshold_, &removed_twins);
             return !retain_empty_boards_ && list.empty();
@@ -106,6 +116,8 @@ class PathTable {
             clear();
             return;
         }
+        // 固定表はバケット、PathListの全要素、循環手順をこの2領域にだけ持つ。
+        if (table_.fixed_) table_.fixed_->abandon_for_arena_discard();
         table_.abandon_for_arena_discard();
         record_arena_->discard_all();
         twin_arena_->discard_all();
@@ -145,8 +157,7 @@ class PathTable {
 template<typename Children>
 inline void invalidate_collected_paths(Children& children, std::uint64_t before, const PathTable& paths) {
     if (before != paths.generation())
-        for (auto&& child : children)
-            child.state.path = nullptr;
+        children.clear_paths();
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

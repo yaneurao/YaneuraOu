@@ -374,17 +374,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             std::atomic<std::size_t> used{0};
             BoundedArena arena(4096, &used);
-            bool ok = arena.reserve_external(3000) && arena.used() == 3000
-                   && !arena.reserve_external(1097) && !arena.allocate(2048);
-            void* internal = arena.allocate(500);
-            ok = ok && internal && arena.used() <= arena.capacity() && used.load() == arena.used();
-            arena.release(internal);
-            arena.release_external(3000);
-            const auto header = BoundedArena::minimum_capacity() - BoundedArena::allocation_alignment();
-            void* whole = arena.allocate(arena.capacity() - header);
-            ok = ok && whole && arena.used() == arena.capacity();
-            arena.release(whole);
-            tester.test("GPS bounded arena accounts for standard heap allocations", ok && arena.used() == 0);
+            Mate::GpsDfpn::detail::OslForwardList<std::array<u64, 32>> list;
+            bool ok = list.emplace_front(&arena);
+            auto* block = ok ? &list.front() : nullptr;
+            const auto bytes = arena.used();
+            list.clear();
+            ok = ok && !arena.used() && list.emplace_front(&arena) && &list.front() == block
+              && arena.used() == bytes && bytes >= 32 * sizeof(u64) && used.load() == bytes;
+            list.clear();
+            tester.test("GPS list allocator reuses reserved storage", ok && arena.used() == 0);
         }
 #if !defined(__EMSCRIPTEN__)
         {
@@ -935,6 +933,167 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS board-key index rehash preserves records and pointers", ok);
         }
         {
+            std::mutex mutex;
+            std::atomic<std::size_t> used{0};
+            BoundedArena arena(1024 * 1024, &used);
+            arena.set_shared_mutex(&mutex);
+            bool ok = true;
+            {
+                BoundedBoardMap<RecordList, HASH_KEY, BoardSignatureHash> map(&arena, 4097, true);
+                const auto buckets = arena.used();
+                auto* first = map.get_or_create(HASH_KEY(1));
+                const auto batch = arena.used();
+                ok &= first && batch > buckets && used.load() == batch;
+                ok &= map.get_or_create(HASH_KEY(2)) && arena.used() == batch;
+                map.erase_if([](const RecordList&) { return false; });
+                ok &= arena.used() < batch && arena.used() > buckets && map.find(HASH_KEY(1)) == first;
+                map.clear();
+                ok &= arena.used() == buckets && used.load() == buckets;
+                ok &= map.get_or_create(HASH_KEY(3)) != nullptr;
+            }
+            tester.test("GPS shared board index returns unused blocks on GC, clear and destruction",
+                        ok && !arena.used() && !used.load());
+        }
+        {
+            std::mutex mutex;
+            constexpr auto block = BoundedArena::minimum_capacity();
+            BoundedArena arena(16 * block);
+            arena.set_shared_mutex(&mutex);
+            void* slots[8];
+            void* fill = arena.allocate(13 * block + BoundedArena::allocation_alignment());
+            const auto count = arena.allocate_batch<1>(slots);
+            bool ok = fill && count == 1 && !arena.allocation_failed();
+            for (std::size_t i = 0; i < count; ++i) arena.release(slots[i]);
+            arena.release(fill);
+            BoundedArena small(3 * block);
+            small.set_shared_mutex(&mutex);
+            const auto partial = small.allocate_batch<1>(slots);
+            ok &= partial == 3 && !small.allocation_failed() && small.used() == small.capacity();
+            small.release_batch(slots, partial);
+            small.release_batch(nullptr, 0);
+            tester.test("GPS arena limits reservations under pressure and tolerates a partial batch",
+                        ok && !small.used() && !arena.used());
+        }
+        {
+            std::mutex mutex;
+            constexpr auto align = BoundedArena::allocation_alignment();
+            BoundedArena arena(64 * align);
+            arena.set_shared_mutex(&mutex);
+            void* gap = arena.allocate(24 * align);
+            void* sentinel = arena.allocate(align);
+            arena.release(gap);
+            void* slots[BoundedArena::PositionBatchSize];
+            const auto count = arena.allocate_batch<align + 1>(slots);
+            bool ok = count == 8 && arena.used() == 27 * align;
+            arena.release(sentinel);
+            for (auto i : {3, 0, 6, 1, 2, 5, 4, 7})
+                if (std::size_t(i) < count) arena.release(slots[i]);
+            void* whole = arena.allocate(arena.capacity() - align);
+            tester.test("GPS arena batch preserves the tail and coalesces after out-of-order releases",
+                        ok && whole && !arena.allocation_failed());
+            arena.release(whole);
+        }
+        {
+            // 同じサイズの空き10個を別々に残し、8個の一括取得と残り2個の
+            // 部分取得を確認する。解放後は区切りも含めて全域が再結合する。
+            std::mutex mutex;
+            constexpr auto align = BoundedArena::allocation_alignment();
+            BoundedArena arena(110 * align);
+            arena.set_shared_mutex(&mutex);
+            void* gaps[10];
+            void* separators[10];
+            bool ok = true;
+            for (unsigned i = 0; i < 10; ++i) {
+                gaps[i] = arena.allocate(8 * align);
+                separators[i] = arena.allocate(align);
+                ok &= gaps[i] && separators[i];
+            }
+            for (auto* gap : gaps) arena.release(gap);
+            void* first[8];
+            void* last[8];
+            const auto n = arena.allocate_batch<8 * align - 1>(first);
+            ok &= n == 8 && arena.used() == 92 * align;
+            const auto m = arena.allocate_batch<8 * align>(last);
+            ok &= m == 2 && arena.used() == arena.capacity() && !arena.allocation_failed();
+            for (std::size_t j = 0; j < n; ++j) ok &= first[j] == gaps[9 - j];
+            if (m == 2) ok &= last[0] == gaps[1] && last[1] == gaps[0];
+            arena.release_batch(first, n);
+            for (auto* separator : separators) arena.release(separator);
+            arena.release_batch(last, m);
+            void* whole = arena.allocate(arena.capacity() - align);
+            tester.test("GPS arena batches fragmented equal-sized blocks without losing the tail",
+                        ok && whole && !arena.allocation_failed());
+            arena.release(whole);
+        }
+        {
+            // 先頭の断片だけでは8件を確保できない。連続領域と断片の両方を
+            // 使い切ってから返し、サイズ分類をまたいで全域を再結合できるか確認。
+            std::mutex mutex;
+            constexpr auto align = BoundedArena::allocation_alignment();
+            BoundedArena arena(512 * align);
+            arena.set_shared_mutex(&mutex);
+            void* gap = arena.allocate(9 * align);
+            void* separator = arena.allocate(align);
+            arena.release(gap);
+            void* slots[8];
+            const auto count = arena.allocate_batch<8 * align>(slots);
+            bool ok = gap && separator && count == 8;
+            void* last = arena.allocate(9 * align);
+            void* rest = arena.allocate(arena.capacity() - arena.used() - align);
+            ok &= rest && last && arena.used() == arena.capacity();
+            arena.release(separator);
+            arena.release(rest);
+            arena.release_batch(slots, count);
+            arena.release(last);
+            void* whole = arena.allocate(arena.capacity() - align);
+            tester.test("GPS arena coalesces a batch across large and small free blocks",
+                        ok && whole && !arena.allocation_failed());
+            arena.release(whole);
+        }
+        {
+            BoundedArena arena(1024 * 1024);
+            bool ok = true;
+            ok &= search_bucket_limit(128 * 4096 - 1) == 4095
+               && search_bucket_limit(128 * 4096) == 4097
+               && search_bucket_limit(512 * 4096 - 1) == 4097
+               && search_bucket_limit(512 * 8192) == 8193
+               && search_bucket_limit(512 * 8192, true) == 32769
+               && search_bucket_limit(128 * 4096 - 1, true) == 4095;
+            for (unsigned d : {4096u, 4097u, 8191u}) {
+                BoundedBoardMap<unsigned, HASH_KEY, BoardSignatureHash> map(&arena, d, true);
+                for (unsigned n : {0u, d - 1, d, d + 1, 0x80000000u, 0xffffffffu}) {
+                    const auto key = HASH_KEY(n);
+                    ok &= map.get_or_create(key) && !map.definitely_empty(HASH_KEY(n % d))
+                       && map.definitely_empty(HASH_KEY((n % d + 1) % d)) && map.erase(key);
+                }
+            }
+            tester.test("GPS fixed board buckets match 32-bit signature modulo", ok);
+        }
+        {
+            // 64バケット境界、末尾の端数、衝突時の先頭・最後の削除を確認する。
+            BoundedArena arena(1024 * 1024);
+            bool ok = true;
+            {
+                BoundedBoardMap<unsigned, unsigned> map(&arena, 4097, true);
+                ok &= map.definitely_empty(0) && map.definitely_empty(4096);
+                for (unsigned key : {0u, 63u, 64u, 4096u, 8193u}) {
+                    auto* value = map.get_or_create(key);
+                    if (value) *value = key;
+                    else ok = false;
+                }
+                ok &= !map.definitely_empty(4096) && map.definitely_empty(65);
+                ok &= map.erase(8193) && !map.definitely_empty(4096) && map.find(4096) && *map.find(4096) == 4096;
+                map.erase_if([](unsigned key) { return key != 63; });
+                ok &= map.find(63) && !map.find(0) && !map.find(64) && !map.find(4096);
+                ok &= !map.definitely_empty(63) && map.definitely_empty(4096);
+                ok &= map.erase(63) && !map.any_of([](unsigned) { return true; });
+                ok &= map.get_or_create(4096) && map.any_of([](unsigned) { return true; });
+                map.clear();
+                ok &= !map.find(4096) && map.get_or_create(64);
+            }
+            tester.test("GPS fixed board index tracks occupied buckets across GC and reuse", ok && !arena.used());
+        }
+        {
             // 全キーが同じバケットに入り、連結リスト途中の既存値を探す。
             BoundedArena arena(65536);
             BoundedBoardMap<unsigned> map(&arena, 1);
@@ -968,7 +1127,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS board-key index supports non-power-of-two bucket counts", ok);
         }
         {
-            // バケット拡張後も、上限到達は安全に失敗し、既存参照を保つ。
+            // 固定バケットの表でも、上限到達は安全に失敗し、既存参照を保つ。
             BoundedArena arena(65536);
             bool ok = true;
             {
@@ -991,6 +1150,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                   && !map.get_or_create(HASH_KEY(1)) && arena.used() == 0;
             }
             tester.test("GPS OSL arena map preserves entries on allocation failure", ok && arena.used() == 0);
+        }
+        {
+            // 互換表は登録済みでも先読み時にnullptrを返す。固定表と区別する。
+            BoundedArena arena(65536);
+            PathTable fixed(BLACK, nullptr, &arena), fallback(BLACK);
+            const HASH_KEY board(2);
+            bool ok = fixed.known_empty(fixed.prefetch_bucket_head(board));
+            for (auto* paths : {&fixed, &fallback})
+            {
+                LoopToDominance loop;
+                auto* record = paths->try_allocate(board, HAND_ZERO, 1, loop);
+                const auto head = paths->prefetch_bucket_head(board);
+                ok = ok && record && !paths->known_empty(head)
+                  && paths->probe_from(head, board, HAND_ZERO) == record
+                  && !paths->probe_from(head, board, PIECE_TO_HAND[PAWN]);
+            }
+            tester.test("GPS path prefetch distinguishes an empty bucket from a fallback lookup", ok);
         }
         {
             // Same board key and black hand, but a different white hand: a
@@ -1085,6 +1261,88 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS shared position table isolates hands and attackers and protects records", ok);
         }
         {
+            // 単独使用中に作った表も並列化後に照会でき、GC後は再登録できる。
+            BoundedArena arena(1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, false, true);
+            Record value(HAND_ZERO, HAND_ZERO);
+            value.proof_disproof = ProofDisproof(3, 7);
+            value.node_count = 1;
+            const HASH_KEY key(4096);
+            const auto lookup = [&] {
+                return table.probe(key, BLACK, HAND_ZERO, HAND_ZERO).proof_disproof;
+            };
+            bool ok = table.store(key, BLACK, value);
+            table.set_parallel(true);
+            ok &= lookup() == value.proof_disproof && table.collect(10) == 1
+               && lookup() == ProofDisproof::unknown() && table.store(key, BLACK, value)
+               && lookup() == value.proof_disproof;
+            table.clear();
+            ok &= lookup() == ProofDisproof::unknown() && table.store(key, BLACK, value)
+               && lookup() == value.proof_disproof;
+            tester.test("GPS shared bucket visibility survives mode changes, GC and clear", ok);
+        }
+        {
+            BoundedArena arena(1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true);
+            Record keep(HAND_ZERO, HAND_ZERO), drop(HAND_ZERO, HAND_ZERO);
+            keep.node_count = 20;
+            drop.node_count = 1;
+            bool ok = true;
+            for (unsigned i = 1; i <= 16; ++i)
+                ok &= table.store(HASH_KEY(i), BLACK, keep);
+            ok &= table.store(HASH_KEY(17), BLACK, drop) && table.collect_if_due(10, 16, false) == 1;
+            ok &= table.store(HASH_KEY(18), BLACK, drop) && table.collect_if_due(10, 16, false) == 0;
+            ok &= table.store(HASH_KEY(20), BLACK, drop) && table.collect_if_due(10, 16, false) == 0
+               && table.store(HASH_KEY(21), BLACK, drop) && table.collect_if_due(10, 16, false) == 0
+               && table.store(HASH_KEY(22), BLACK, drop) && table.collect_if_due(10, 16, false) == 4;
+            ok &= table.store(HASH_KEY(18), BLACK, drop)
+               && table.collect_if_due(10, 16, true) == 1 && table.size() == 16;
+            Record proven(HAND_ZERO, HAND_ZERO);
+            proven.proof_disproof = ProofDisproof::no_checkmate();
+            proven.set_disproof_pieces(HAND_ZERO);
+            ok &= table.store(HASH_KEY(19), BLACK, proven)
+               && table.set_working(HASH_KEY(1), BLACK, HAND_ZERO, HAND_ZERO, 0, true)
+               && table.collect_if_due(10, 16, true) == 0
+               && table.collect_if_due(10, 16, true) == 15
+               && table.contains(HASH_KEY(19), BLACK, HAND_ZERO)
+               && table.contains(HASH_KEY(1), BLACK, HAND_ZERO)
+               && table.set_working(HASH_KEY(1), BLACK, HAND_ZERO, HAND_ZERO, 0, false);
+            table.clear();
+            ok &= table.store(HASH_KEY(1), BLACK, keep) && table.collect_if_due(10, 16, true) == 0;
+            table.clear();
+            for (unsigned i = 1; i <= 17; ++i)
+                ok &= table.store(HASH_KEY(i), BLACK, drop);
+            tester.test("GPS shared GC waits for growth, retries on pressure and resets on clear",
+                        ok && table.collect_if_due(10, 16, false) == 17);
+        }
+        {
+            // 128MiBの局面表では1回128区画。先頭、境界、末尾の再訪を確認。
+            BoundedArena arena(128 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true);
+            Record drop(HAND_ZERO, HAND_ZERO), keep(HAND_ZERO, HAND_ZERO);
+            drop.node_count = 1;
+            keep.node_count = 15;
+            const auto key = [](unsigned i) { return HASH_KEY((i << 24) | 1u); };
+            bool ok = table.store(key(0), BLACK, drop) && table.store(key(127), BLACK, drop)
+                   && table.store(key(128), BLACK, drop) && table.store(key(255), BLACK, drop)
+                   && table.collect_if_due(10, 3, false) == 2 && table.contains(key(128), BLACK, HAND_ZERO)
+                   && table.store(key(1), BLACK, drop) && table.store(key(2), BLACK, drop)
+                   && table.collect_if_due(10, 3, false) == 2 && table.contains(key(1), BLACK, HAND_ZERO)
+                   && table.collect(10) == 2;
+            table.clear();
+            // 強制GCで空の前半を飛ばす。一巡するまで回収閾値は上げない。
+            ok &= table.store(key(255), BLACK, drop) && table.collect_if_due(10, 8, true) == 1;
+            table.clear();
+            ok &= table.store(key(0), BLACK, drop) && table.store(key(128), BLACK, keep)
+               && table.store(key(255), BLACK, drop) && table.collect_if_due(10, 32, true) == 1
+               && table.collect_if_due(10, 32, true) == 1 && table.contains(key(128), BLACK, HAND_ZERO)
+               && table.collect_if_due(10, 32, true) == 1 && !table.size();
+            table.clear();
+            ok &= table.store(key(0), BLACK, drop) && table.store(key(255), BLACK, drop)
+               && table.collect_if_due(10, 8, true, true) == 2 && !table.size();
+            tester.test("GPS partial GC rotates shards and adjusts pressure after a full pass", ok);
+        }
+        {
             RecordList list;
             const Hand pawn = PIECE_TO_HAND[PAWN];
             Record first(HAND_ZERO, pawn), second(pawn, HAND_ZERO), read;
@@ -1102,6 +1360,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                  && !list.set_working(PIECE_TO_HAND[GOLD], HAND_ZERO, 1, true, &second, nullptr, &added)
                  && list.size() == 2;
             tester.test("GPS merged record insertion and replacement isolate extended masks by hand", ok);
+        }
+        {
+            RecordList list;
+            Record initial(HAND_ZERO, HAND_ZERO), read;
+            initial.working_threads = 2;
+            initial.solved.set(65);
+            initial.dag_moves.set(70);
+            bool added = false;
+            bool ok = !list.set_working(HAND_ZERO, HAND_ZERO, 2, true, &initial, nullptr, &added)
+                   && !added && list.empty()
+                   && list.set_working(HAND_ZERO, HAND_ZERO, 1, true, &initial, nullptr, &added)
+                   && added && initial.working_threads == 2 && initial.solved.test(65) && initial.dag_moves.test(70);
+            initial.solved.reset();
+            initial.dag_moves.reset();
+            tester.test("GPS working insertion preserves other workers and owns both extended masks",
+                        ok && list.probe_exact(HAND_ZERO, HAND_ZERO, read) && read.working_threads == 3
+                        && read.solved.test(65) && read.dag_moves.test(70));
         }
         {
             BoundedArena arena(8 * 1024 * 1024);
@@ -1139,13 +1414,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 Record initial(HAND_ZERO, pawn);
                 initial.proof_disproof = ProofDisproof(7, 8);
                 initial.node_count = 5;
+                initial.solved.set(62);
+                initial.dag_moves.set(1);
+                initial.pieces_candidate = pawn;
+                initial.need_full_width = 2;
+                initial.min_pdp = 3;
+                initial.false_branch = true;
                 ConcurrentPositionRecordTable::WorkingGuard first(table, board, BLACK, HAND_ZERO, pawn, 0, &initial);
                 ConcurrentPositionRecordTable::WorkingGuard second(table, board, BLACK, HAND_ZERO, pawn, 31);
                 ConcurrentPositionRecordTable::WorkingGuard duplicate(table, board, BLACK, HAND_ZERO, pawn, 0);
                 ConcurrentPositionRecordTable::WorkingGuard invalid(table, board, BLACK, HAND_ZERO, pawn, 32);
+                const Move played = make_move(SQ_54, SQ_53, B_SILVER);
+                first.remember_played_move(played);
+                tester.test("GPS shared position played move matches only the same worker and full move",
+                            first.played_move_matches(played) && !second.played_move_matches(played)
+                            && !first.played_move_matches(make_move(SQ_54, SQ_53, W_SILVER))
+                            && !first.played_move_matches(make_move(SQ_54, SQ_53, B_GOLD))
+                            && !first.played_move_matches(make_move_promote(SQ_54, SQ_53, B_SILVER)));
                 Record wrongHands(pawn, HAND_ZERO), loop(HAND_ZERO, pawn), value(HAND_ZERO, pawn), read;
                 loop.proof_disproof = ProofDisproof::loop_detection();
                 value.proof_disproof = ProofDisproof(3, 4);
+                value.solved.set(0);
+                value.dag_moves.set(62);
                 ok &= first.active() && second.active() && !duplicate.active() && !invalid.active() && table.has_working()
                    && !first.store_and_leave(wrongHands) && first.active()
                    && !first.store_and_leave(loop) && first.active()
@@ -1154,7 +1444,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                    && read.working_threads == ((std::uint32_t(1) << 31) | 1)
                    && read.proof_disproof == initial.proof_disproof && read.node_count == initial.node_count
                    && first.store_and_leave(value) && !first.active()
+                   && value.solved.test(0) && value.solved.test(62) && value.dag_moves.test(1) && value.dag_moves.test(62)
+                   && value.pieces_candidate == pawn && value.need_full_width == 2 && value.min_pdp == 3
+                   && value.false_branch && value.working_threads == (std::uint32_t(1) << 31)
                    && table.probe_exact(board, BLACK, HAND_ZERO, pawn, read)
+                   && read.solved == value.solved.low_bits() && read.dag_moves == value.dag_moves.low_bits()
+                   && read.pieces_candidate == pawn && read.need_full_width == 2 && read.min_pdp == 3 && read.false_branch
                    && read.working_threads == (std::uint32_t(1) << 31)
                    && read.proof_disproof == value.proof_disproof && table.collect(100) == 0;
             }
@@ -1325,6 +1620,52 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS shared position store returns concurrent final result", ok);
         }
         {
+            // GCで最古の持駒記録が消えると、担当中の記録が固定枠に移る。
+            // 移動後も同じ持駒の記録を更新し、他の担当ビットを残すこと。
+            BoundedArena arena(1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true, true);
+            const HASH_KEY board(42);
+            const Hand pawn = PIECE_TO_HAND[PAWN];
+            Record old(HAND_ZERO, pawn), update(pawn, HAND_ZERO), read;
+            update.proof_disproof = ProofDisproof(3, 4);
+            bool ok = table.store(board, BLACK, old);
+            {
+                ConcurrentPositionRecordTable::WorkingGuard a(table, board, BLACK, pawn, HAND_ZERO, 0);
+                ConcurrentPositionRecordTable::WorkingGuard b(table, board, BLACK, pawn, HAND_ZERO, 31);
+                ok &= a.active() && b.active() && table.collect(1) == 1 && table.size() == 1
+                   && a.store_and_leave(update) && table.probe_exact(board, BLACK, pawn, HAND_ZERO, read)
+                   && read.proof_disproof == update.proof_disproof && read.working_threads == (1u << 31);
+            }
+            tester.test("GPS working guards survive hand record relocation during GC",
+                        ok && !table.has_working() && table.collect(1) == 1 && table.size() == 0);
+        }
+        {
+            // 同じ盤面の持駒別記録だけを増やし、盤面索引の追加確保と区別する。
+            BoundedArena arena(1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true, true);
+            const HASH_KEY board(42);
+            const Hand pawn = PIECE_TO_HAND[PAWN];
+            Record first(HAND_ZERO, pawn), second(pawn, HAND_ZERO), read;
+            first.node_count = second.node_count = 10;
+            bool ok = table.store(board, BLACK, first);
+            const auto firstBytes = arena.used();
+            ok &= table.set_working(board, BLACK, pawn, HAND_ZERO, 0, true, &second);
+            const auto reserved = arena.used();
+            Record third(PIECE_TO_HAND[GOLD], HAND_ZERO);
+            third.node_count = 10;
+            ok &= reserved > firstBytes && table.store(board, BLACK, third)
+               && arena.used() == reserved && table.size() == 3
+               && table.collect(1) == 0 && arena.used() < reserved
+               && table.probe_exact(board, BLACK, pawn, HAND_ZERO, read) && read.working_threads == 1
+               && table.set_working(board, BLACK, pawn, HAND_ZERO, 0, false)
+               && table.collect(11) == 3;
+            table.clear();
+            ok &= !arena.used() && table.store(board, BLACK, first);
+            table.clear();
+            tester.test("GPS shared hand records reuse reservations and release them on GC and clear",
+                        ok && !arena.used() && !arena.allocation_failed());
+        }
+        {
             BoundedArena arena(32768);
             ConcurrentPositionRecordTable table(arena, true);
             const HASH_KEY board(0x567b);
@@ -1401,6 +1742,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS shared position merged store preserves extended masks and final result", ok);
         }
         {
+            ConcurrentPositionRecordTable::ShardStorage storage;
+            constexpr std::size_t gib = 1ULL << 30;
+            tester.test("GPS large parallel shard budget",
+                        ConcurrentPositionRecordTable::planned_shards(gib, true) == 2048
+                        && ConcurrentPositionRecordTable::planned_shards(gib - 1, true) == 256
+                        && ConcurrentPositionRecordTable::planned_shards(gib, false) == 256);
+            const HASH_KEY board(0xffe04512);
+            Record value(HAND_ZERO, HAND_ZERO), read;
+            bool ok = storage.prepare(gib, true);
+            for (bool parallel : {true, false, true}) {
+                BoundedArena arena(1024 * 1024);
+                {
+                    ConcurrentPositionRecordTable table(arena, parallel, storage);
+                    ok = ok && table.available() && table.size() == 0
+                         && !table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+                         && !table.probe_exact_depth(board, 7, WHITE, HAND_ZERO, HAND_ZERO, read)
+                         && table.store(board, BLACK, value) && table.store_depth(board, 7, WHITE, value)
+                         && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+                         && table.probe_exact_depth(board, 7, WHITE, HAND_ZERO, HAND_ZERO, read);
+                }
+                ok = ok && arena.used() == 0;
+            }
+            tester.test("GPS reused shards release both record tables before arena destruction", ok);
+        }
+        {
             PositionParallelProgress progress;
             BoundedArena shared(8192, progress.position_usage());
             ConcurrentPositionRecordTable table(shared, true);
@@ -1419,6 +1785,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             if (twinBlock) twin.release(twinBlock);
             tester.test("GPS worker progress aggregates live arena usage",
                         observed && progress.arena_bytes() == positionUsed);
+        }
+        {
+            PositionParallelProgress progress;
+            progress.slot(31)->store(10);
+            progress.worker_memory(31)->path.store(128);
+            progress.reset(1);
+            progress.slot(0)->store(7);
+            progress.worker_memory(0)->twin.store(64);
+            const bool single = progress.nodes() == 7 && progress.arena_bytes() == 64;
+            progress.reset(32);
+            const bool cleared = progress.nodes() == 0 && progress.arena_bytes() == 0;
+            progress.slot(31)->store(3);
+            progress.worker_memory(31)->path.store(256);
+            tester.test("GPS progress excludes inactive workers and resets reactivated slots",
+                        single && cleared && progress.nodes() == 3 && progress.arena_bytes() == 256);
         }
         {
             PositionRestartSignals signals;
@@ -4246,7 +4627,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto moveOrder = Mate::GpsDfpn::RecordMoveOrder::make(canonicalMoves, reversedMoves);
         {
             bool boundaries = true;
-            for (std::size_t count : {0u, 1u, 63u, 64u, 65u, 80u}) {
+            for (std::size_t count : {0u, 1u, 8u, 9u, 63u, 64u, 65u, 80u}) {
                 const std::vector<Move> canonical(canonicalMoves.begin(), canonicalMoves.begin() + count);
                 auto reversed = canonical;
                 std::reverse(reversed.begin(), reversed.end());
@@ -4296,6 +4677,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         sizeof(Mate::GpsDfpn::ChildMask) == sizeof(std::uint64_t)
                         && beforeReset && merged.count() == 0 && copy.count() == 0
                         && moved.test(63) && moved.test(64) && moved.count() == 2);
+            merged.set(599);
+            merged = moved;
+            moved.set(127);
+            const bool independent = merged.count() == 2 && merged.test(63) && merged.test(64);
+            merged = empty;
+            const bool cleared = !merged.count() && merged.has_extended_words();
+            merged = copy;
+            tester.test("GPS extended child mask assignment replaces old bits and keeps ownership separate",
+                        independent && cleared && !merged.count() && !merged.has_extended_words());
 
         }
         emptyOrderRecord.solved.set_extended_words(zeroWords);
@@ -4351,6 +4741,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && mergedRecord->dag_moves.test(4) && !mergedRecord->dag_moves.test(65)
                     && mergedRecord->dag_moves.test(78) && mergedRecord->dag_moves.count() == 2
                     && mergedRecord->node_count == 42 && subsetSource.solved.count() == 2);
+        {
+            auto all = canonicalMoves;
+            std::reverse(all.begin(), all.end());
+            const auto mapping = Mate::GpsDfpn::RecordMoveSubset::make(canonicalMoves, all);
+            Mate::GpsDfpn::Record cleared;
+            cleared.node_count = 17;
+            const auto result = mapping ? mapping->merge(subsetSource, cleared) : std::nullopt;
+            const auto partial = subsetOrder ? subsetOrder->merge(subsetSource, cleared) : std::nullopt;
+            tester.test("GPS cleared child masks retain only omitted replies",
+                        result && result->node_count == 17 && !result->solved.count() && !result->dag_moves.count()
+                        && partial && partial->solved.count() == 1 && partial->solved.test(79)
+                        && partial->dag_moves.count() == 1 && partial->dag_moves.test(78));
+        }
         auto duplicateSubset = selectedMoves;
         duplicateSubset[2] = duplicateSubset[0];
         if (selectedRecord) selectedRecord->solved.set(selectedMoves.size());
@@ -4627,6 +5030,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && std::is_permutation(partial.begin(), partial.end(), cheapEscapes->begin(), cheapEscapes->end())
                         && std::is_permutation(full->begin(), full->end(), escapeInput.begin(), escapeInput.end()));
         }
+        {
+            // 部分幅では香を優先する。直前手の升で絞ったときも、全幅では
+            // 残りの移動・駒打ちを元の全幅の整列順で一度ずつ追加する。
+            using namespace Mate::GpsDfpn;
+            auto input = escapeInput;
+            bool same = true;
+            for (int pass = 0; pass < 2; ++pass) {
+                for (Square last : {SQ_NB, SQ_96, SQ_78, SQ_87, SQ_58}) {
+                    PreferredDrops drops;
+                    auto all = defense_phase_order(pos, input, nullptr, drops);
+                    order_osl_segments<true>(pos, all);
+                    const auto partial = osl_escape_dfpn_order(pos, nullptr, input, last, false);
+                    const auto full = osl_escape_dfpn_order(pos, nullptr, input, last, true);
+                    if (!partial || !full) { same = false; continue; }
+                    auto expected = *partial;
+                    for (Move move : all)
+                        if (std::find(partial->begin(), partial->end(), move) == partial->end())
+                            expected.push_back(move);
+                    same &= expected == *full;
+                }
+                std::reverse(input.begin(), input.end());
+            }
+            tester.test("GPS native full escape order preserves the delayed complement", same);
+        }
         Mate::GpsDfpn::OslEscapeOrderScratch escapeScratch;
         const auto scratchGenerated = Mate::GpsDfpn::osl_escape_generated_order(pos, escapeInput, &escapeScratch);
         auto invalidEscapeInput = escapeInput;
@@ -4700,6 +5127,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto invalidDelay = delayNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *delayNumbers, delayInput, Square(SQ_NB + 1)) : std::nullopt;
         std::vector<Move> pairedCheap;
         const auto pairedFull = delayNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *delayNumbers, delayInput, SQ_98, true, &pairedCheap) : std::nullopt;
+        {
+            Mate::GpsDfpn::OslEscapeOrderScratch scratch;
+            std::vector<Move> output;
+            output.reserve(delayInput.size());
+            scratch.full_moves.reserve(delayInput.size());
+            const auto* resultBuffer = output.data();
+            const auto* fullBuffer = scratch.full_moves.data();
+            const auto expected = Mate::GpsDfpn::osl_escape_dfpn_order(pos, nullptr, delayInput, SQ_98);
+            const auto actual = Mate::GpsDfpn::osl_escape_dfpn_order(
+              pos, nullptr, delayInput, SQ_98, true, nullptr, &scratch, &output);
+            tester.test("GPS full-width defense reuses both move buffers without changing order",
+                        expected && actual && *expected == *actual && actual->data() == resultBuffer
+                        && scratch.full_moves.empty() && scratch.full_moves.data() == fullBuffer);
+        }
         tester.test("GPS paired full and partial escape order",
                     pairedFull && withDelay && delayedCheap && *pairedFull == *withDelay && pairedCheap == *delayedCheap);
         tester.test("GPS OSL dfpn delayed escape uses last move destination",
@@ -4857,8 +5298,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto concurrentRejected = prepare_defense_node(pos, sharedView, delayPaths, delayPath, false,
                 withDelay ? &*withDelay : nullptr, false, nullptr, nullptr, 0, Move::none(), PIECE_NB,
                 false, false, nullptr, false, &concurrentProbe);
-            tester.test("GPS defense reuses shared-table probe only when used by one thread",
+            tester.test("GPS defense rejects arbitrary parallel snapshots",
                         sharedSame && concurrentRejected.status == DefenseNodeStatus::Unsupported);
+
+            Record orderedProbe = sharedView.probe(pos);
+            const auto ordered = prepare_defense_node(pos, sharedView, delayPaths, delayPath, false,
+                withDelay ? &*withDelay : nullptr, false, nullptr, nullptr, 0, Move::none(), PIECE_NB,
+                false, false, nullptr, false, &orderedProbe, nullptr, true);
+            bool sameOrder = sharedReady && ordered.status == sharedOriginal.status
+                          && ordered.children.size() == sharedOriginal.children.size();
+            for (std::size_t i = 0; sameOrder && i < ordered.children.size(); ++i)
+                sameOrder = ordered.children[i].move == sharedOriginal.children[i].move
+                         && ordered.record.solved.test(i) == sharedOriginal.record.solved.test(i)
+                         && ordered.record.dag_moves.test(i) == sharedOriginal.record.dag_moves.test(i);
+            tester.test("GPS parallel defense preserves order and flags from the ordering probe", sameOrder);
 
             RecordTable finalRecords(BLACK);
             Record terminal(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -6351,6 +6804,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         PathTable promotionPaths(BLACK);
         const PathEncoding promotionPath(BLACK);
         const auto promotionNode = prepare_attack_node(pos, promotionRecords, promotionPaths, promotionPath);
+        {
+            const auto main = ChildSearchPolicy::native(0);
+            const auto helper = ChildSearchPolicy::native(1);
+            tester.test("GPS proportional child threshold margin",
+                        ChildSearchPolicy{}.margin(100, 7) == 7 && main.margin(100, 7) == 33
+                        && main.for_attack(128).margin(100, 7) == 33
+                        && helper.for_attack(127).margin(100, 7) == 25
+                        && helper.for_attack(128).margin(100, 7) == 50
+                        && helper.margin(100, 7) == 25 && helper.margin(1, 7) == 1
+                        && helper.margin(ProofDisproof::PROOF_LIMIT, 7) == ProofDisproof::PROOF_LIMIT / 4);
+            ChildSelection first(100, 2), second(100, 2, helper.worker);
+            for (auto* selection : {&first, &second}) {
+                selection->add(0, 100, 1, 1);
+                tester.test("GPS unselected sentinel is not a tied move", selection->next_index() == 2);
+                selection->add(0, 5, 1, 1);
+                selection->add(1, 5, 1, 1);
+            }
+            tester.test("GPS workers break ties without changing the second value",
+                        first.next_index() == 0 && second.next_index() == 1
+                        && first.second() == 5 && second.second() == 5);
+        }
         const auto promotionIteration = select_attack_iteration(pos, promotionNode, promotionPath,
                                                                  ProofDisproof(1000, 1000), 1, 0, 10000, false);
         const auto promotionIndex = std::size_t(std::distance(promotionChecks.begin(), promotedIt));
@@ -6380,6 +6854,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS promotion pair preserves DAG bits across word boundaries", pairBoundary);
         // 既に合流扱いの子と今回初めて印を付ける不成の反証数は最大値で集約。
         // 先に読み終えた成り手だけは、次の巡回から集約に加わる。
+        bool weakSum = true;
         bool pairSum = promotionIndex + 1 < promotionNode.children.size();
         for (std::size_t second : {2u, 63u, 64u, 65u, 149u, 150u, 151u})
         {
@@ -6403,6 +6878,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                         ProofDisproof(1000, 1000), 1, 0, 10000, false);
             const auto plain = select_attack_iteration<true>(pos, choices, promotionPath,
                                                              ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            const auto weak = select_attack_iteration<true, true, true>(
+              pos, choices, promotionPath, ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            weakSum &= weak.status == AttackIterationStatus::Descend && weak.disproof_sum == 9
+                    && weak.next_index == second - 1 && weak.dag_moves.count() == 0 && weak.child_threshold
+                    && weak.child_threshold->disproof() == 998;
+            // 補助ワーカーだけが僅差の未担当手を選ぶ。親の値や探索上限は維持する。
+            choices.children[0].state.working = 1;
+            choices.children[0].state.record.proof_disproof = ProofDisproof(7, 7);
+            auto choose = [&](unsigned id, int depth, unsigned limit) {
+                return select_attack_iteration<true, true, true>(
+                  pos, choices, promotionPath, ProofDisproof(limit, 1000), 1, 0, 10000, false,
+                  0, nullptr, true, false, nullptr, nullptr, false, ChildSearchPolicy::native(id).for_attack(depth));
+            };
+            const auto split = choose(1, 128, 1000);
+            weakSum &= split.next_index == second - 1 && split.minimum == 7 && split.disproof_sum == 9
+                    && split.child_threshold && split.child_threshold->proof() > 9
+                    && choose(0, 128, 1000).next_index == 0 && choose(1, 127, 1000).next_index == 0
+                    && choose(1, 128, 9).next_index == 0;
+            choices.children[0].state.working = 0;
+            // 反証数の圧縮で、子の既存値が親の閾値を超えていても探索を進める。
+            choices.children[0].state.record.proof_disproof = ProofDisproof(9, 3000);
+            const auto compressed = select_attack_iteration<true, true, true>(
+              pos, choices, promotionPath, ProofDisproof(1000, 2000), 1, 0, 10000, false);
+            weakSum &= compressed.disproof_sum < 2000 && compressed.child_threshold
+                    && compressed.child_threshold->disproof() == 5000 - compressed.disproof_sum;
+            choices.children[0].state.record.proof_disproof = ProofDisproof(9, 7);
             pairSum &= plain.status == first.status && plain.next_index == first.next_index
                     && plain.minimum == first.minimum && plain.second == first.second
                     && plain.disproof_sum == first.disproof_sum && plain.child_threshold == first.child_threshold
@@ -6415,6 +6916,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             pairSum &= first.status == AttackIterationStatus::Descend && first.disproof_sum == 11
                     && next.status == AttackIterationStatus::Descend && next.disproof_sum == 7;
         }
+        tester.test("GPS WPNS counts active checks and bounds a nonmaximum child", weakSum && pairSum);
         tester.test("GPS promotion DAG changes disproof grouping within a pass", pairSum);
         {
             const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
@@ -6550,6 +7052,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         gpsEscape = generate_escape_moves(pos);
         tester.test("GPS no escape retains in-check status", gpsEscape.in_check && gpsEscape.moves.empty());
         using namespace Mate::GpsDfpn;
+        {
+            // Compare packed hand operations with independent per-piece counts.
+            bool ok = true;
+            for (int i = PAWN; i < PIECE_HAND_NB; ++i) {
+                const auto pt = PieceType(i);
+                for (int n = 0; n <= PIECE_BIT_MASK[pt]; ++n)
+                    for (int k = 0; k <= PIECE_BIT_MASK[pt]; ++k) {
+                        const Hand a = Hand((HAND_BIT_MASK ^ PIECE_BIT_MASK2[pt]) | (u32(n) << PIECE_BITS[pt]));
+                        const Hand b = Hand(u32(k) << PIECE_BITS[pt]);
+                        const Hand expected = Hand((HAND_BIT_MASK ^ PIECE_BIT_MASK2[pt])
+                                                 | (u32(std::max(n, k)) << PIECE_BITS[pt]));
+                        ok &= max_pieces(a, b) == expected && max_pieces(b, a) == expected;
+                        ok &= add_monopolized_pieces(b, expected, a) == b;
+                        ok &= add_monopolized_pieces(a, expected, HAND_ZERO) == expected;
+                    }
+            }
+            tester.test("GPS packed proof hand counts stay within each piece field", ok);
+        }
         Record adjacent(pos.hand_of(BLACK), pos.hand_of(WHITE));
         tester.test("GPS adjacent mate needs no monopolized proof pieces",
                     unblockable_check(pos) && set_defense_leaf(pos, gpsEscape, adjacent)
@@ -6873,6 +7393,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init("4k4/9/9/4ps3/9/9/4R4/9/4K4 b G 1");
         tester.test("GPS frontier estimate for multiple defending effects",
                     attack_frontier_estimate(pos, goldDrop, 3) == ProofDisproof(5, 1));
+#if !defined(GPS_DFPN_TRACE_COMPARE)
+        std::uint8_t sacrificeCost = 0;
+        tester.test("GPS native order charges a defended sacrifice only once",
+                    attack_frontier_estimate(pos, goldDrop, 3, check_support(pos, goldDrop, nullptr),
+                                             &sacrificeCost, true) == ProofDisproof(3, 1)
+                    && sacrificeCost == 2);
+        tester.test("GPS native estimate is independent of cost output",
+                    attack_frontier_estimate(pos, goldDrop, 3, check_support(pos, goldDrop, nullptr),
+                                             nullptr, true) == ProofDisproof(3, 1));
+        pos_init("4k4/9/9/4ps3/9/9/4R4/9/9 b G 1");
+        tester.test("GPS native order retains the single-king estimate",
+                    attack_frontier_estimate(pos, goldDrop, 3, check_support(pos, goldDrop, nullptr),
+                                             nullptr, true) == ProofDisproof(5, 1));
+#endif
         pos_init("k3r4/9/9/9/4p4/4G4/9/9/4K4 b - 1");
         tester.test("GPS frontier estimate for pawn capture",
                     attack_frontier_estimate(pos, goldCapture, 3) == ProofDisproof(4, 1));
@@ -6960,17 +7494,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto interiorKing = king_liberty_mask(pos, BLACK, true);
         tester.test("GPS edge liberty filters outer ranks",
                     edgeKing == 0x1f && interiorKing == 0x07);
+        // ８方向の隣接駒と２枚の桂で同じ升に利く最大ケース。
+        bool maxSupport = true;
+        for (Color side : {BLACK, WHITE}) {
+            pos_init(side == BLACK ? "8k/9/9/3SRS3/3G1G3/3SRS3/3N1N3/9/K8 b - 1"
+                                   : "8k/9/3n1n3/3srs3/3g1g3/3srs3/9/9/K8 w - 1");
+            EffectCountCache cache;
+            const auto support = cache.support(pos, side, SQ_55);
+            maxSupport &= support.attack == 10 && support.defense == 0
+                       && cache.count(pos, side, SQ_55) == 10 && cache.count(pos, ~side, SQ_55) == 0;
+        }
+        tester.test("GPS support cache holds ten attackers for either color", maxSupport);
         pos_init("9/9/4k4/9/4R4/9/9/9/K8 b - 1");
         EffectCountCache rayCache;
-        const auto xray = king_liberty_mask(pos, BLACK, false, &rayCache);
-        tester.test("GPS liberty cache excludes attacks through the king",
+        const auto xray = king_liberty_mask(pos, BLACK, false);
+        tester.test("GPS support cache excludes attacks through the king",
                     rayCache.count(pos, BLACK, SQ_52) == 0 && rayCache.count(pos, BLACK, SQ_54) == 1);
         tester.test("GPS king move exposes slider ray", !(xray & (1u << 6)));
         pos_init("9/9/4k4/9/4r4/9/9/9/K8 b - 1");
         EffectCountCache defenderRay;
-        king_liberty_mask(pos, BLACK, false, &defenderRay);
-        tester.test("GPS liberty cache counts the king but excludes its own rook behind it",
-                    defenderRay.count(pos, WHITE, SQ_52) == 1 && defenderRay.count(pos, WHITE, SQ_54) == 2
+        const auto defended = king_liberty_mask(pos, BLACK, false);
+        tester.test("GPS support cache counts the king but excludes its own rook behind it",
+                    (defended & (1u << 6)) && defenderRay.count(pos, WHITE, SQ_52) == 1 && defenderRay.count(pos, WHITE, SQ_54) == 2
                     && defenderRay.count(pos, WHITE, SQ_43) == 1);
         pos_init("4K4/9/9/9/9/9/9/9/4k4 w - 1");
         tester.test("GPS liberty directions rotate with attacking color",
@@ -7015,6 +7560,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         };
         // 背後の１方向だけを見る実装と、直接利く駒を除いて全利きを引き直す式を照合。
         bool shadowMatches = true;
+        bool escapeAttacksMatch = true;
         for (const char* sfen : {
                "4k4/9/9/9/9/9/9/9/4K4 b - 1",
                "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1",
@@ -7025,6 +7571,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             for (Color side : {BLACK, WHITE})
                 for (Square target : SQ)
                 {
+                    const auto occupied = pos.pieces() ^ pos.square<KING>(~side);
+                    const bool attacked = side == BLACK ? attacks_escape<BLACK>(pos, target, occupied)
+                                                        : attacks_escape<WHITE>(pos, target, occupied);
+                    escapeAttacksMatch &= attacked == bool(pos.attackers_to(side, target, occupied));
                     const auto direct = pos.attackers_to(side, target);
                     auto remaining = direct;
                     bool expected = false;
@@ -7038,6 +7588,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     shadowMatches &= has_additional_attack_from(pos, target, side, direct) == expected;
                 }
         }
+        tester.test("GPS escape attacks match full attack generation for both colors", escapeAttacksMatch);
         tester.test("GPS directional shadow matches full attack recomputation", shadowMatches);
         for (const auto& c : libertyCases)
         {
@@ -7180,6 +7731,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && !selected.solved.test(65) && !selected.dag_moves.test(130)
                         && exactOnly.proof_disproof == exact.proof_disproof
                         && exactOnly.solved.test(65) && exactOnly.dag_moves.test(130));
+        }
+        {
+            // 固定表で最初の持駒記録だけがある場合も、汎用照合と同じ結果を返す。
+            BoundedArena arena(4096);
+            RecordList list;
+            Hand pawn = HAND_ZERO;
+            add_hand(pawn, PAWN);
+            Record value(HAND_ZERO, pawn);
+            value.node_count = 12;
+            value.solved.set(65);
+            bool ok = list.store(value, &arena);
+            for (Color attacker : {BLACK, WHITE}) {
+                bool dominance = true;
+                auto hit = list.probe(attacker, HAND_ZERO, pawn, &dominance);
+                ok &= !dominance && hit.node_count == 13 && hit.solved.test(65);
+                auto miss = list.probe(attacker, HAND_ZERO, HAND_ZERO, &dominance);
+                ok &= !dominance && miss.node_count == 0 && !miss.solved.test(65);
+            }
+            Record stored;
+            tester.test("GPS single hand probe validates both hands and increments only the copy",
+                        ok && list.probe_exact(HAND_ZERO, pawn, stored) && stored.node_count == 12);
         }
         {
             // 通常の64手と稀な64手超の印を、通常表・固定領域表で独立に保存する。
@@ -7325,8 +7897,51 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         preserved && arena.used() == 0);
         }
         {
-            // 新しい記録の後で拡張領域が不足した場合、空のノードを残さない。
-            BoundedArena arena(192);
+            BoundedArena arena(4096);
+            bool ok = true;
+            {
+                const Hand pawn = PIECE_TO_HAND[PAWN];
+                const Hand two = Hand(2 * pawn);
+                Record first(HAND_ZERO, two), second(pawn, pawn), third(two, HAND_ZERO), read;
+                first.node_count = 1;
+                second.node_count = third.node_count = 50;
+                RecordList list;
+                ok &= list.store(first, &arena) && !arena.used();
+                first.solved.set(75);
+                ok &= list.store(first, &arena) && list.store(second, &arena);
+                RecordList moved(std::move(list));
+                ok &= list.empty() && moved.probe_exact(HAND_ZERO, two, read) && read.solved.test(75)
+                   && moved.collect(5) == 1 && !moved.contains(HAND_ZERO) && moved.contains(pawn)
+                   && moved.store(third, &arena) && moved.size() == 2 && moved.collect(51) == 2
+                   && moved.empty() && !arena.used();
+            }
+            tester.test("GPS inline hand record survives move and can be collected independently", ok);
+        }
+        {
+            BoundedArena arena(4096);
+            const Hand pawn = PIECE_TO_HAND[PAWN], two = Hand(2 * pawn);
+            Record first(HAND_ZERO, two), second(pawn, pawn), third(two, HAND_ZERO), read;
+            first.node_count = second.node_count = 1;
+            second.working_threads = 4;
+            second.solved.set(130);
+            second.dag_moves.set(65);
+            third.node_count = 50;
+            RecordList list;
+            bool ok = list.store(first, &arena) && list.store(second, &arena) && list.store(third, &arena);
+            const auto used = arena.used();
+            ok &= list.collect(5) == 1 && list.size() == 2 && arena.used() < used;
+            RecordList moved(std::move(list));
+            ok &= moved.probe_exact(pawn, pawn, read) && read.working_threads == 4
+               && read.solved.test(130) && read.dag_moves.test(65);
+            second.working_threads = 0;
+            ok &= moved.store(second, &arena) && moved.collect(5) == 1 && !arena.used()
+               && moved.probe_exact(two, HAND_ZERO, read) && read.node_count == 50
+               && !read.solved.has_extended_words() && !read.dag_moves.has_extended_words();
+            tester.test("GPS GC reuses inline storage and preserves extended masks and worker bits", ok);
+        }
+        {
+            // 最初の記録自体は盤面索引に収まるが、拡張領域が不足した場合は空に戻す。
+            BoundedArena arena(BoundedArena::minimum_capacity());
             bool clean = false;
             {
                 RecordList table;
@@ -7467,9 +8082,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 {
                     const Piece captured = predecessorPos->piece_on(move.to_sq());
                     const auto next = successor_key(beforeBoard, beforeHands, beforeTurn, move, captured);
+                    const auto generated = child_key_without_move(*predecessorPos, move);
                     const auto fullNext = successor_position_key(*predecessorPos, move);
                     predecessorPos->do_move(move);
                     predecessorValid &= next && next->board == predecessorPos->board_key()
+                                     && generated && generated->board == next->board
+                                     && generated->stands == next->stands && generated->turn == next->turn
                                      && fullNext && fullNext->key == predecessorPos->key()
                                      && fullNext->position.board == predecessorPos->board_key()
                                      && fullNext->position.stands[BLACK] == predecessorPos->hand_of(BLACK)
@@ -7777,17 +8395,34 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             BoundedArena twinArena(4096);
             const bool heapTwins = exerciseTwins(nullptr);
             const bool boundedTwins = exerciseTwins(&twinArena) && twinArena.used() == 0;
-            BoundedArena smallArena(BoundedArena::minimum_capacity());
+            BoundedArena smallArena(224); // 32bit環境でも1チャンクだけ収まる。
             TwinList limited;
-            const bool reserved = smallArena.reserve_external(32);
-            const bool firstAdded = limited.push_front(first, &smallArena);
-            const bool secondRejected = !limited.push_front(second, &smallArena);
-            const bool retained = limited.size() == 1 && limited.contains(first) && !limited.contains(second);
+            bool retained = true;
+            for (int i = 0; i < 14; ++i) retained &= limited.push_front(first, &smallArena);
+            retained &= !smallArena.allocation_failed() && !limited.push_front(second, &smallArena)
+                     && smallArena.allocation_failed() && limited.size() == 14
+                     && limited.contains(PathEncoding(BLACK, 2)) && !limited.contains(second);
             limited.clear();
-            smallArena.release_external(32);
             tester.test("GPS twin lists preserve entries, ownership and allocation failure",
-                        heapTwins && boundedTwins && reserved && firstAdded && secondRejected && retained
-                        && smallArena.used() == 0);
+                        heapTwins && boundedTwins && retained && smallArena.used() == 0);
+            for (int i = 0; i < 30; ++i) retained &= limited.push_front(i ? second : first, &twinArena);
+            retained &= limited.size() == 30 && limited.contains(first) && limited.contains(second);
+            limited.clear();
+            tester.test("GPS twin lookup crosses chunk boundaries", retained && twinArena.used() == 0);
+            // 各チャンクの先頭・末尾だけでなく、比較範囲の重なる部分も検査する。
+            bool matches = true;
+            std::vector<PathEncoding> signatures;
+            for (int i = 0; i < 30; ++i) {
+                auto path = first;
+                path.push(make_move_drop(ROOK, Square(i), BLACK));
+                matches &= !limited.contains(path) && limited.push_front(path, &twinArena);
+                signatures.push_back(path);
+                for (const auto& known : signatures)
+                    matches &= limited.contains(known);
+                matches &= !limited.contains(first); // 値0も有効な手順。
+            }
+            limited.clear();
+            tester.test("GPS twin lookup covers every occupied slot", matches && twinArena.used() == 0);
             TwinList mixed;
             const bool mixedAdded = mixed.push_front(first) && !mixed.push_front(second, &twinArena);
             const bool mixedFound = mixed.size() == 1 && mixed.contains(first) && !mixed.contains(second);
@@ -7862,12 +8497,79 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS path list retains active entry after allocation failure and GC", ok && arena.used() == 0);
         }
         {
+            BoundedArena arena(65536);
+            PathTable paths(BLACK, nullptr, &arena);
+            LoopToDominance loop;
+            const HASH_KEY board(123);
+            Hand pawn = HAND_ZERO;
+            add_hand(pawn, PAWN);
+            auto* first = paths.try_allocate(board, HAND_ZERO, 3, loop);
+            auto* second = paths.try_allocate(board, pawn, 4, loop);
+            bool ok = first && second && paths.add_twin(*first, PathEncoding(BLACK));
+            if (ok) {
+                VisitLock visit(*second);
+                ok = paths.collect() == 1 && paths.twin_count() == 0 && !paths.probe(board, HAND_ZERO)
+                  && paths.probe(board, pawn) == second && paths.may_repeat(board, HAND_ZERO)
+                  && paths.try_allocate(board, HAND_ZERO, 5, loop)
+                  && loop == LoopToDominance::BadAttackLoop && paths.probe(board, pawn) == second;
+            }
+            tester.test("GPS path GC preserves a visiting list entry when the inline record expires",
+                        ok && paths.collect() == 2 && !paths.has_board_entry(board));
+        }
+        {
+            BoundedArena arena(65536);
+            PathTable paths(BLACK, nullptr, &arena);
+            LoopToDominance loop;
+            const HASH_KEY board(124);
+            Hand pawn = HAND_ZERO;
+            add_hand(pawn, PAWN);
+            const PathEncoding twin(BLACK);
+            auto* first = paths.try_allocate(board, HAND_ZERO, 3, loop);
+            const auto one = arena.used();
+            auto* second = paths.try_allocate(board, pawn, 4, loop);
+            bool ok = first && second && paths.add_twin(*second, twin);
+            if (ok) {
+                second->node_count = 11;
+                const auto generation = paths.generation();
+                ok = paths.collect() == 1 && paths.generation() != generation && arena.used() == one;
+                const auto* kept = paths.probe(board, pawn);
+                ok = ok && kept && kept->distance == 4 && kept->node_count == 11
+                  && kept->twins.contains(twin) && paths.twin_count() == 1 && paths.size() == 1;
+            }
+            tester.test("GPS path GC reuses the inline slot without losing retained twins",
+                        ok && paths.collect() == 1 && !paths.twin_count() && !paths.size());
+        }
+        {
+            BoundedArena arena(65536);
+            PathTable paths(WHITE, nullptr, &arena);
+            LoopToDominance loop;
+            const HASH_KEY board(125);
+            Hand pawn = HAND_ZERO;
+            add_hand(pawn, PAWN);
+            auto* first = paths.try_allocate(board, HAND_ZERO, 0, loop);
+            const auto one = arena.used();
+            auto* second = paths.try_allocate(board, pawn, 1, loop);
+            bool ok = first && second;
+            if (ok) {
+                VisitLock visit(*second);
+                ok = paths.collect() == 1 && paths.probe(board, pawn) == second;
+                second->node_count = 100;
+            }
+            const auto generation = paths.generation();
+            ok = ok && paths.collect() == 0 && paths.generation() == generation
+              && paths.probe(board, pawn) == second && paths.try_allocate(board, HAND_ZERO, 2, loop)
+              && paths.collect() == 1 && paths.size() == 1 && arena.used() == one;
+            const auto* kept = paths.probe(board, pawn);
+            tester.test("GPS path GC reclaims a previously pinned slot only on a generation change",
+                        ok && kept && kept->node_count == 100 && kept->distance == 1);
+        }
+        {
             const auto exerciseRetainedBoard = [&](BoundedArena* arena) {
                 PathTable paths(BLACK, nullptr, arena);
                 const HASH_KEY board(0x12345678);
                 LoopToDominance loop;
                 if (paths.has_board_entry(board) || !paths.try_allocate(board, HAND_ZERO, 0, loop)) return false;
-                if (paths.collect() != 1 || paths.size() != 0 || !paths.has_board_entry(board)) return false;
+                if (paths.collect() != 1 || paths.size() != 0 || paths.has_board_entry(board) != (arena == nullptr)) return false;
                 if (!paths.try_allocate(board, HAND_ZERO, 1, loop)) return false;
                 paths.clear();
                 return paths.size() == 0 && !paths.has_board_entry(board);
@@ -7875,7 +8577,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             BoundedArena arena(65536);
             const bool heap = exerciseRetainedBoard(nullptr);
             const bool bounded = exerciseRetainedBoard(&arena);
-            tester.test("GPS path GC retains empty board entries like OSL", heap && bounded && arena.used() == 0);
+            tester.test("GPS path GC keeps empty board keys only in unbounded tables", heap && bounded && arena.used() == 0);
+        }
+        {
+            BoundedArena arena(65536);
+            PathTable paths(BLACK, nullptr, &arena);
+            LoopToDominance loop;
+            auto* first = paths.try_allocate(HASH_KEY(1), HAND_ZERO, 0, loop);
+            bool ok = first != nullptr;
+            if (first) {
+                VisitLock visit(*first);
+                const auto used = arena.used();
+                for (unsigned i = 0; ok && i < 100; ++i) {
+                    for (unsigned j = 0; j < 128; ++j)
+                        ok &= paths.try_allocate(HASH_KEY(2 + i * 128 + j), HAND_ZERO, 1, loop) != nullptr;
+                    ok &= paths.collect() == 128 && paths.size() == 1 && arena.used() == used
+                       && paths.probe(HASH_KEY(1), HAND_ZERO) == first;
+                }
+            }
+            tester.test("GPS fixed path table recycles keys without moving active entries", ok);
         }
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
         {
@@ -7913,7 +8633,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 void* p = recordArena.allocate(1024);
                 const bool allocated = p != nullptr;
                 if (p) recordArena.release(p);
-                resetOk = added && empty && allocated && recordArena.used() == 0;
+                const bool retired = !paths.probe(pos.board_key(), pos.hand_of(BLACK))
+                                  && !paths.try_allocate(pos.board_key(), pos.hand_of(BLACK), 0, loop);
+                resetOk = added && empty && allocated && retired && recordArena.used() == 0;
             }
             tester.test("GPS path arena retirement resets both exclusive arenas",
                         resetOk && recordArena.used() == 0 && twinArena.used() == 0);
@@ -8069,17 +8791,55 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS retries a child with full-width progress at most once",
                         retry && noSecondRetry && noProgress && outOfRange && retried.test(65) && !retried.test(3));
         }
+        {
+            // 王手駒の移動、駒取り、開き王手、駒打ちに対し、玉の全移動先を実着手と照合する。
+            auto board = std::make_unique<Position>();
+            bool same = true, accepted = false, rejected = false;
+            for (const char* sfen : {"4k4/4p4/3S5/9/4R4/9/9/9/4K4 b RG 1",
+                                     "9/9/9/9/4r4/9/4s4/9/4K4 w bg 1",
+                                     "4k4/9/4B4/9/4R4/9/9/9/4K4 b S 1"})
+            {
+                if (board->set(sfen)) { same = false; break; }
+                const Color attacker = board->side_to_move();
+                const Square king = board->square<KING>(~attacker);
+                const auto original = board->sfen();
+                PathTable paths(attacker);
+                for (Move check : MoveList<LEGAL_ALL>(*board))
+                {
+                    if (!board->gives_check(check)) continue;
+                    auto targets = Attacks::kingEffect(king);
+                    while (targets)
+                    {
+                        const Square to = targets.pop_lsb();
+                        const Move reply = make_move(king, to, ~attacker, KING);
+                        RecordTable records(attacker);
+                        board->do_move(check);
+                        const bool legal = valid_stored_move(*board, reply, attacker);
+                        Record record(board->hand_of(BLACK), board->hand_of(WHITE));
+                        record.best_move = reply;
+                        record.proof_disproof = ProofDisproof(3, 4);
+                        same &= records.store(board->board_key(), record);
+                        board->undo_move(check);
+                        const auto child = probe_attack_child(*board, check, records, paths);
+                        same &= child && child->record.best_move == (legal ? reply : Move::none())
+                             && board->sfen() == original;
+                        accepted |= legal;
+                        rejected |= !legal;
+                    }
+                }
+            }
+            tester.test("GPS king escapes match validation after playing the check", same && accepted && rejected);
+        }
         const auto firstChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
         const auto keyOnlyChild = child_key_without_move(pos, checkingDrop);
         pos.do_move(checkingDrop);
-        const bool storedAttackKey = firstChild && firstChild->child_key
-            && firstChild->child_key->move == checkingDrop
-            && firstChild->child_key->position().board == pos.board_key()
-            && firstChild->child_key->position().stands[BLACK] == pos.hand_of(BLACK)
-            && firstChild->child_key->position().stands[WHITE] == pos.hand_of(WHITE)
-            && firstChild->child_key->position().turn == pos.side_to_move();
+        const bool computedAttackKey = keyOnlyChild
+            && keyOnlyChild->board == pos.board_key()
+            && keyOnlyChild->stands[BLACK] == pos.hand_of(BLACK)
+            && keyOnlyChild->stands[WHITE] == pos.hand_of(WHITE)
+            && keyOnlyChild->turn == pos.side_to_move();
         pos.undo_move(checkingDrop);
-        tester.test("GPS attack child stores its position key", storedAttackKey);
+        tester.test("GPS attack child key matches played position", computedAttackKey);
         RecordTable collisionRecords(BLACK);
         pos.do_move(checkingDrop);
         Record wrongTurnRecord(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -8116,6 +8876,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && child->record.proof_disproof == firstChild->record.proof_disproof
                         && child->record.best_move == Move::none()
                         && pos.key() == rootKey && pos.sfen() == rootSfen);
+        }
+        {
+            // 同じ王手の先で保存手が更新された場合も、新しい記録を検査する。
+            BoundedArena arena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true);
+            const SharedPositionRecordView view(table, BLACK);
+            pos.do_move(checkingDrop);
+            const auto escapes = generate_escape_moves(pos);
+            bool ok = escapes.moves.size() >= 2;
+            if (ok) {
+                const Move verified = escapes.moves.front();
+                const Move wrongSide(verified.to_u32() ^ (u32(PIECE_WHITE) << 16));
+                const auto read = [&](Move reply, unsigned count) {
+                    table.clear();
+                    Record record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                    record.best_move = reply;
+                    record.node_count = count;
+                    record.proof_disproof = ProofDisproof(3, 4);
+                    ok &= table.store(pos.board_key(), BLACK, record);
+                    return view.probe(pos);
+                };
+                const auto same = read(verified, 5);
+                const auto changed = read(escapes.moves.back(), 7);
+                const auto invalid = read(wrongSide, 9);
+                ok &= valid_stored_move(pos, verified, BLACK)
+                   && same.best_move == verified && same.node_count == 5
+                   && changed.best_move == escapes.moves.back() && changed.node_count == 7
+                   && verified.raw() == wrongSide.raw() && invalid.best_move == Move::none()
+                   && invalid.proof_disproof == ProofDisproof::unknown();
+            }
+            pos.undo_move(checkingDrop);
+            tester.test("GPS shared probe reads updated replies and rejects wrong side", ok);
         }
         std::optional<std::uint8_t> cachedLiberty;
         const auto cachedChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths, &cachedLiberty);
@@ -8720,59 +9512,66 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS split attack children preserve move and record association", splitSafe);
         }
         {
-            // 本家の固定容量150手と、その直後の例外領域をまたいで検査する。
+            // 固定配列の末尾と拡張領域の先頭をまたいで検査する。
+            constexpr auto last = ChildFixedCapacity - 1, extra = ChildFixedCapacity, count = extra + 1;
             AttackChildren attacks;
             DefenseChildren defenses;
             PathRecord marker;
-            for (unsigned i = 0; i < 151; ++i) {
+            for (unsigned i = 0; i < count; ++i) {
                 AttackChild attack;
                 DefenseChild defense;
                 attack.record.node_count = defense.record.node_count = i;
-                if (i >= 149) { attack.record.solved.set(64); defense.record.solved.set(64); }
-                if (i >= 149) {
-                    attack.child_key = ChildPositionKey{Move::none(), {HASH_KEY(42), {HAND_ZERO, HAND_ZERO}, WHITE}};
-                    defense.child_key = attack.child_key;
+                if (i >= last) { attack.record.solved.set(64); defense.record.solved.set(64); }
+                if (i >= last) {
                     attack.path = defense.path = &marker;
                     attack.proof_cost = 3;
                     attack.pawn_foul = true;
                     attack.working = defense.working = 2;
                     attack.before_loop = ProofDisproof::unknown();
                 }
-                const Move move = i == 150 ? checkingDrop : Move::none();
-                attacks.push_back(move, std::move(attack), i >= 149, i == 149);
-                defenses.push_back({move, std::move(defense), i >= 149, i == 149});
+                const Move move = i == extra ? checkingDrop : Move::none();
+                attacks.push_back(move, std::move(attack), i >= last, i == last);
+                defenses.push_back({move, std::move(defense), i >= last, i == last});
             }
             auto attackCopy = attacks;
             auto defenseCopy = defenses;
-            bool ok = attacks.size() == 151 && defenses.size() == 151
-                   && attacks.move_at(149) == attacks[149].move && attacks.move_at(150) == checkingDrop
-                   && defenses.move_at(149) == defenses[149].move && defenses.move_at(150) == checkingDrop
-                   && attacks[149].state.record.node_count == 149 && attacks[150].state.record.node_count == 150
-                   && defenses[149].state.record.node_count == 149 && defenses[150].state.record.node_count == 150
-                   && attacks[149].state.record.solved.test(64) && defenses[149].state.record.solved.test(64)
-                   && attacks[150].state.record.solved.test(64) && defenses[150].state.record.solved.test(64)
-                   && attackCopy[150].state.child_key && defenseCopy[150].state.child_key
-                   && attackCopy[150].state.child_key->position().board == HASH_KEY(42)
-                   && defenseCopy[150].state.child_key->position().board == HASH_KEY(42)
-                   && attackCopy[150].skipped && defenseCopy[150].skipped;
-            attackCopy.resize(149); defenseCopy.resize(149);
-            attackCopy.resize(151); defenseCopy.resize(151);
-            ok = ok && attackCopy[149].state.record.node_count == 0 && defenseCopy[149].state.record.node_count == 0
-                 && !attackCopy[149].state.path && !defenseCopy[149].state.path
-                 && !attackCopy[149].state.child_key && !defenseCopy[149].state.child_key
-                 && !attackCopy[149].state.proof_cost && !attackCopy[149].state.pawn_foul
-                 && !attackCopy[149].state.working && !defenseCopy[149].state.working
-                 && !attackCopy[149].state.before_loop
-                 && !attackCopy[149].skipped && !defenseCopy[149].skipped
-                 && !attackCopy[149].history_blocked && !defenseCopy[149].history_blocked
-                 && attackCopy[150].state.record.node_count == 0 && defenseCopy[150].state.record.node_count == 0
-                 && !attackCopy[150].skipped && !defenseCopy[150].skipped;
+            bool ok = attacks.size() == count && defenses.size() == count
+                   && attacks.move_at(last) == attacks[last].move && attacks.move_at(extra) == checkingDrop
+                   && defenses.move_at(last) == defenses[last].move && defenses.move_at(extra) == checkingDrop
+                   && attacks[last].state.record.node_count == last && attacks[extra].state.record.node_count == extra
+                   && defenses[last].state.record.node_count == last && defenses[extra].state.record.node_count == extra
+                   && attacks[last].state.record.solved.test(64) && defenses[last].state.record.solved.test(64)
+                   && attacks[extra].state.record.solved.test(64) && defenses[extra].state.record.solved.test(64)
+                   && attackCopy[extra].skipped && defenseCopy[extra].skipped;
+            PathTable paths(BLACK);
+            const auto generation = paths.generation();
+            invalidate_collected_paths(attacks, generation, paths);
+            invalidate_collected_paths(defenses, generation, paths);
+            bool preserved = attacks[last].state.path == &marker && attacks[extra].state.path == &marker
+                          && defenses[last].state.path == &marker && defenses[extra].state.path == &marker;
+            paths.clear();
+            invalidate_collected_paths(attacks, generation, paths);
+            invalidate_collected_paths(defenses, generation, paths);
+            tester.test("GPS path invalidation covers fixed and overflow children",
+                        preserved && !attacks[last].state.path && !attacks[extra].state.path
+                        && !defenses[last].state.path && !defenses[extra].state.path);
+            attackCopy.resize(last); defenseCopy.resize(last);
+            attackCopy.resize(count); defenseCopy.resize(count);
+            ok = ok && attackCopy[last].state.record.node_count == 0 && defenseCopy[last].state.record.node_count == 0
+                 && !attackCopy[last].state.path && !defenseCopy[last].state.path
+                 && !attackCopy[last].state.proof_cost && !attackCopy[last].state.pawn_foul
+                 && !attackCopy[last].state.working && !defenseCopy[last].state.working
+                 && !attackCopy[last].state.before_loop
+                 && !attackCopy[last].skipped && !defenseCopy[last].skipped
+                 && !attackCopy[last].history_blocked && !defenseCopy[last].history_blocked
+                 && attackCopy[extra].state.record.node_count == 0 && defenseCopy[extra].state.record.node_count == 0
+                 && !attackCopy[extra].skipped && !defenseCopy[extra].skipped;
             AttackChildren movedAttacks(std::move(attacks));
             DefenseChildren movedDefenses(std::move(defenses));
-            ok = ok && attacks.empty() && defenses.empty() && movedAttacks.size() == 151
-                 && movedDefenses.size() == 151 && movedAttacks[150].state.record.solved.test(64)
-                 && movedDefenses[150].state.record.solved.test(64);
-            tester.test("GPS fixed children preserve entries across 150-move boundary", ok);
+            ok = ok && attacks.empty() && defenses.empty() && movedAttacks.size() == count
+                 && movedDefenses.size() == count && movedAttacks[extra].state.record.solved.test(64)
+                 && movedDefenses[extra].state.record.solved.test(64);
+            tester.test("GPS fixed children preserve entries across the storage boundary", ok);
         }
         {
             // 同じ深さでは攻受で固定領域を再利用し、使用中の領域は奪わない。
@@ -8871,6 +9670,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS attack iteration handles a collected loop path distance",
                     collectedLoop.status == AttackIterationStatus::Threshold
                     && collectedLoop.max_child_distance == 5);
+        {
+            // 別の子を調べた間に循環手順が増えたら、次の巡回で同じ候補を除外する。
+            PathRecord pathRecord;
+            AttackNode choices;
+            AttackChild child;
+            child.path = &pathRecord;
+            choices.children.push_back({checkingDrop, child, false});
+            const auto select = [&](bool first) {
+                return select_attack_iteration<true, true, true>(
+                  pos, choices, rootPath, ProofDisproof(1000, 1000), 1, 0, 10000, first);
+            };
+            const auto before = select(true);
+            auto loop = rootPath;
+            loop.push(checkingDrop);
+            const bool added = pathRecord.twins.push_front(loop);
+            const auto after = select(false);
+            tester.test("GPS attack rechecks a newly recorded cycle on the next iteration",
+                        before.status == AttackIterationStatus::Descend && added
+                        && after.status != AttackIterationStatus::Descend && after.disproof_sum == 0
+                        && after.minimum == ProofDisproof::loop_detection().proof());
+        }
         const auto limitedIteration = select_attack_iteration(pos, attackNode, rootPath,
                                                               ProofDisproof(1000, 1000), 1, 0, 1, true);
         tester.test("GPS attack iteration respects node limit", limitedIteration.status == AttackIterationStatus::NodeLimit);
@@ -8889,12 +9709,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS attack iteration distinguishes child 64",
                     largeAttack.status == AttackIterationStatus::Descend
                     && largeAttack.next_index == 64 && largeAttack.dag_moves.test(64));
+        manyAttack.children[64].state.working = 31;
+        const auto busyAttackSelection = select_attack_iteration<true, true, true>(
+          pos, manyAttack, rootPath, ProofDisproof(1000, 1000), 1, 0, 10000, false, 0,
+          nullptr, true, false, nullptr, nullptr, false, ChildSearchPolicy::native(0));
+        tester.test("GPS native attack proof excludes worker count",
+                    busyAttackSelection.status == AttackIterationStatus::Descend
+                    && busyAttackSelection.minimum == 2 && busyAttackSelection.next_index == 64);
         manyAttack.record.solved.set(64);
         const auto allAttackSolved = select_attack_iteration(pos, manyAttack, rootPath,
           ProofDisproof(1000, 1000), 1, 0, 10000, false);
         tester.test("GPS attack iteration returns child count when all children are solved",
                     allAttackSolved.status == AttackIterationStatus::NoCandidate
                     && allAttackSolved.next_index == manyAttack.children.size());
+        bool widthsOk = slow_increase(0) == 1 && slow_increase(UINT32_MAX) == 32;
+        for (std::uint32_t k = 1; k < 32; ++k)
+        {
+            const auto power = std::uint32_t{1} << k;
+            widthsOk &= slow_increase(power - 1) == k && slow_increase(power) == k + 1;
+        }
+        tester.test("GPS sum restriction counts binary digits at powers of two", widthsOk);
+
         AttackNode groupedNode;
         AttackChild groupedA, groupedB;
         groupedA.record.proof_disproof = ProofDisproof(3, 9);
@@ -9061,15 +9896,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && context.probe(pos, 5, Move::none(), PIECE_NB, read)
                         && read.solved.test(130) && read.solved.count() == 1 && pos.sfen() == defenseSfen);
         }
+        const auto defenseKeyOnly = child_key_without_move(pos, interpose);
         const auto unknownDefense = probe_defense_child(pos, interpose, defenseRecords, defensePaths);
         pos.do_move(interpose);
-        const bool storedDefenseKey = unknownDefense.child_key && unknownDefense.child_key->move == interpose
-            && unknownDefense.child_key->position().board == pos.board_key()
-            && unknownDefense.child_key->position().stands[BLACK] == pos.hand_of(BLACK)
-            && unknownDefense.child_key->position().stands[WHITE] == pos.hand_of(WHITE)
-            && unknownDefense.child_key->position().turn == pos.side_to_move();
+        const bool computedDefenseKey = defenseKeyOnly
+            && defenseKeyOnly->board == pos.board_key()
+            && defenseKeyOnly->stands[BLACK] == pos.hand_of(BLACK)
+            && defenseKeyOnly->stands[WHITE] == pos.hand_of(WHITE)
+            && defenseKeyOnly->turn == pos.side_to_move();
         pos.undo_move(interpose);
-        tester.test("GPS defense child stores its position key", storedDefenseKey);
+        tester.test("GPS defense child key matches played position", computedDefenseKey);
         {
             // 子局面の保存手が衝突で不正な場合は記録を捨て、合法な王手は維持する。
             RecordTable collisionDefense(WHITE), validDefense(WHITE);
@@ -9423,6 +10259,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto defenseLimited = select_defense_iteration(pos, defenseNode, rootPath, 0,
                                                               ProofDisproof(1000, 1000), 1, 0, 1, true);
         tester.test("GPS defense iteration respects node limit", defenseLimited.status == DefenseIterationStatus::NodeLimit);
+        {
+            // 同じ合法応手を並べ、解決済みの印が64手境界の前後で混ざらないことを調べる。
+            const EscapeMoves repeated{true, std::vector<Move>(66, interpose)};
+            RecordTable records(WHITE);
+            PathTable paths(WHITE);
+            Record saved(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            for (unsigned i : {0u, 62u, 63u, 65u})
+                saved.solved.set(i);
+            const bool stored = records.store(pos.board_key(), saved);
+            const auto node = prepare_defense_node(pos, records, paths, rootPath, false, nullptr, false, &repeated);
+            bool ok = stored && node.status == DefenseNodeStatus::Ready && node.children.size() == repeated.moves.size();
+            for (std::size_t i = 0; i < node.children.size(); ++i)
+                ok &= node.children[i].skipped == saved.solved.test(i);
+            tester.test("GPS defense preparation skips solved children across the 64-bit boundary",
+                        ok && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        }
         DefenseNode manyDefense;
         DefenseChild remainingDefense;
         remainingDefense.record.proof_disproof = ProofDisproof(5, 3);
@@ -9493,6 +10345,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             auto busy = groupedDefense;
             busy.children[0].state.working = 2;
+            const auto native = select_defense_iteration<true>(
+              pos, busy, rootPath, 0, ProofDisproof(1000, 1000), 1, 0, 10000, false,
+              nullptr, true, ChildSearchPolicy::native(1));
+            const auto osl = select_defense_iteration<true>(
+              pos, busy, rootPath, 0, ProofDisproof(1000, 1000), 1, 0, 10000, false, nullptr, true);
+            auto chooseEscape = [&](unsigned id, int depth, unsigned limit) {
+                return select_defense_iteration<true>(
+                  pos, busy, rootPath, 0, ProofDisproof(1000, limit), 1, 0, 10000, false,
+                  nullptr, true, ChildSearchPolicy::native(id).for_defense(depth));
+            };
+            const auto split = chooseEscape(1, 129, 1000);
+            tester.test("GPS deep defense helpers split close escapes within the threshold",
+                        split.next_index == 1 && split.minimum == native.minimum && split.proof_sum == native.proof_sum
+                        && split.child_threshold && split.child_threshold->disproof() > 4
+                        && chooseEscape(1, 129, 4).next_index == 0 && chooseEscape(1, 127, 1000).next_index == 0
+                        && chooseEscape(0, 129, 1000).next_index == 0);
+            tester.test("GPS native defense excludes worker count and OSL retains it",
+                        native.minimum == 3 && native.next_index == 0
+                        && osl.minimum == 4 && osl.next_index == 1);
             tester.test("GPS position-only defense preserves block grouping and working costs",
                         sameDefenseSelection(busy, false) && sameDefenseSelection(busy, true));
             PathTable distancePaths(WHITE);
@@ -9542,11 +10413,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             auto invalidBranch = potentialFalseBranch;
             invalidBranch.children[0].state.record.best_move = make_move(Square(127), SQ_55, W_ROOK);
-            std::array<bool, MAX_MOVES> targets{};
+            std::bitset<MAX_MOVES> targets{};
             targets[0] = true;
             const auto before = pos.sfen();
             const auto result = detect_false_branch(pos, invalidBranch, targets);
             tester.test("GPS false-branch rejects malformed stored continuation", !result && pos.sfen() == before);
+        }
+        // 固定配列の最後と拡張領域の先頭で、末尾の1手だけを合流候補に残す。
+        for (std::size_t size : {ChildFixedCapacity, ChildFixedCapacity + 1}) {
+            DefenseNode boundary;
+            for (std::size_t i = 0; i + 1 < size; ++i) {
+                boundary.children.push_back({make_move_drop(GOLD, SQ_57, BLACK), {}, true});
+                boundary.record.solved.set(i);
+            }
+            boundary.children.push_back(potentialFalseBranch.children.front());
+            const auto result = select_defense_iteration<true>(pos, boundary, rootPath, 0,
+              ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            tester.test("GPS defense convergence target at child " + std::to_string(size),
+                        result.status == DefenseIterationStatus::Descend && result.next_index == size - 1
+                        && result.false_branch && sameDefenseSelection(boundary, false)
+                        && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         }
         const auto pendingFalseBranch = select_defense_iteration(pos, potentialFalseBranch, rootPath, 0,
                                                                 ProofDisproof(1000, 1000), 1, 0, 10000, false);
@@ -9617,9 +10503,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !differentDestinations.false_branch && differentDestinations.proof_sum == 4
                     && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         {
+            auto distinct = potentialFalseBranch;
+            distinct.children[0].state.record.best_move = make_move(Square(127), SQ_55, W_ROOK);
+            distinct.children.push_back({make_move(SQ_59, SQ_48, B_KING), kingEscape, false});
+            const auto result = select_defense_iteration<true>(pos, distinct, rootPath, 0,
+              ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            tester.test("GPS distinct king escapes skip continuations but count all defenses",
+                        result.status == DefenseIterationStatus::Descend && !result.false_branch
+                        && result.proof_sum == 6 && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        }
+        {
             auto same = potentialFalseBranch;
             same.children[1].move = same.children[0].move;
-            std::array<bool, MAX_MOVES> targets{};
+            std::bitset<MAX_MOVES> targets{};
             targets[0] = targets[1] = true;
             const auto identical = detect_false_branch(pos, same, targets);
             same.children[1].state.record.best_move = make_move(SQ_55, SQ_57, W_ROOK);
@@ -9629,7 +10525,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         }
         potentialFalseBranch.children[0].state.record.best_move = Move::none();
-        std::array<bool, MAX_MOVES> invalidTargets{};
+        std::bitset<MAX_MOVES> invalidTargets{};
         invalidTargets[0] = true;
         const auto invalidContinuation = detect_false_branch(pos, potentialFalseBranch, invalidTargets);
         tester.test("GPS false branch rejects missing continuation and restores position",
@@ -10781,6 +11677,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                               nullptr, nullptr, nullptr, {32});
         const auto partialLimited = experimental.search(pos, 1, 50, 0, nullptr, {}, {}, {}, partialConfig);
         const auto partialRepeated = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
+        {
+            DfpnSolver shallow;
+            const auto limited = shallow.search(pos, 1, 50, 0, nullptr, {}, {}, {}, partialConfig);
+            tester.test("GPS shallow search allocates only reached depth slots",
+                        limited.status == DfpnStatus::NodeLimit && shallow.child_scratch_.size() <= 2
+                        && shallow.attack_check_scratch_.size() <= 2 && shallow.defense_escape_scratch_.size() <= 2
+                        && shallow.attack_move_scratch_.size() <= 2);
+        }
         tester.test("GPS reused child buffers preserve search after node limit",
                     partialLimited.status == DfpnStatus::NodeLimit
                     && partialRepeated.status == partialMate.status
@@ -10901,7 +11805,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool finalStored = held->active()
                 && workerTable.store(pos.board_key(), pos.side_to_move(), partialMateTree.record);
             signals.notify_restart({pos.board_key(), pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
-            const auto adopted = worker.poll_restart(pos, restartView, restartPaths, 0, initial, held);
+            const auto adopted = worker.poll_restart(pos, restartView, restartPaths, 0, held);
             Record afterRestart;
             const bool finalAdopted = finalStored && adopted && adopted->status == DfpnStatus::Complete
                 && adopted->record.proof_disproof.is_checkmate_success() && !held && !signals.restart_pending(0)
@@ -10915,7 +11819,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool updatedStored = held->active()
                 && workerTable.store(pos.board_key(), pos.side_to_move(), updated);
             signals.notify_restart({pos.board_key(), pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
-            const auto refreshed = worker.poll_restart(pos, restartView, restartPaths, 0, initial, held);
+            const auto refreshed = worker.poll_restart(pos, restartView, restartPaths, 0, held);
             const bool refreshedPending = updatedStored && refreshed && refreshed->status == DfpnStatus::Refresh
                 && refreshed->record.proof_disproof == updated.proof_disproof && held->active()
                 && !signals.restart_pending(0);
@@ -10938,13 +11842,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             held.emplace(workerTable, pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
                          pos.hand_of(WHITE), 0, &initial, 1);
             signals.notify_restart({unrelated, pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
-            const auto unwind = worker.poll_restart(pos, restartView, restartPaths, 1, initial, held);
+            const auto stale = worker.poll_restart(pos, restartView, restartPaths, 128, held);
+            const bool ignored = !stale && held->active() && !signals.restart_pending(0);
+            NodeVisit ancestor(restartPaths, unrelated, pos.hand_of(BLACK), 0);
+            signals.notify_restart({unrelated, pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
+            const auto unwind = worker.poll_restart(pos, restartView, restartPaths, 128, held);
             const bool unwindRequested = held->active() && unwind && unwind->status == DfpnStatus::Restart
                                       && signals.restart_pending(0);
             held.reset();
-            const auto discarded = worker.poll_restart(pos, restartView, restartPaths, 0, initial, held);
-            tester.test("GPS position worker adopts final restart or unwinds stale target",
-                        finalAdopted && refreshedPending && unwindRequested && !discarded && !signals.restart_pending(0)
+            const auto discarded = worker.poll_restart(pos, restartView, restartPaths, 0, held);
+            tester.test("GPS position worker adopts final restart and unwinds only to active ancestors",
+                        finalAdopted && refreshedPending && ignored && unwindRequested && !discarded && !signals.restart_pending(0)
                         && pos.key() == partialKey);
             worker.set_restart_signals(nullptr);
             workerTable.clear();
@@ -11251,6 +12159,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 
             constexpr std::size_t hashBytes = 8 * 1024 * 1024 + 5;
             const auto plan = position_parallel_arena_plan(hashBytes);
+            constexpr std::size_t mib = 1024 * 1024;
+            const auto below = position_parallel_arena_plan(512 * mib - 1, 4);
+            const auto expanded = position_parallel_arena_plan(512 * mib + 5, 4);
+            const auto single = position_parallel_arena_plan(512 * mib, 1);
+            tester.test("GPS parallel arena expands position storage with sufficient per-worker path space",
+                        below && below->position_record_bytes == 4 * (64 * mib - 1)
+                        && single && single->position_record_bytes == 256 * mib
+                        && expanded && expanded->position_record_bytes == 320 * mib
+                        && expanded->path_record_bytes == 128 * mib && expanded->path_twin_bytes == 64 * mib + 5);
             const auto maxPlan = position_parallel_arena_plan(std::numeric_limits<std::size_t>::max());
             PositionParallelProgress plannedProgress;
             const auto planned = run_position_parallel_with_arena_budget(pos, hashBytes, 4, executor, 5000, 50,
@@ -11278,6 +12195,36 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && planned.total_nodes == plannedNodes && remainingArena == 0
                         && planned.total_nodes <= 5000 && plannedPath == plan->path_record_bytes
                         && plannedTwin == plan->path_twin_bytes && pos.key() == partialKey);
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
+            {
+                auto config = partialConfig;
+                config.proof_tree_strict_twofold = config.proof_tree_uses_search_budget = true;
+                config.fixed_proof_graph = config.fixed_proof_alternate_checks = true;
+                auto* storage = static_cast<unsigned char*>(std_aligned_alloc(
+                  BoundedArena::allocation_alignment(), hashBytes - hashBytes % BoundedArena::allocation_alignment()));
+                const auto pooled = run_position_parallel_with_arena_budget(
+                  pos, hashBytes, 4, executor, 5000, 50, 0, nullptr, config, &plannedProgress, false, storage);
+                tester.test("GPS parallel graph verifies with pooled storage and reports the winner's nodes",
+                            storage && pooled.winner && pooled.workers[*pooled.winner].fixed_proof_graph_attempted
+                            && pooled.workers[*pooled.winner].proof_tree_nodes > 0
+                            && make_engine_result(pos, pooled.workers[*pooled.winner]).status == EngineResultStatus::Mate
+                            && plannedProgress.nodes() == pooled.total_nodes && pooled.total_nodes <= 5000
+                            && plannedProgress.arena_bytes() == 0 && pos.key() == partialKey);
+                std::atomic<bool> stopBeforeProof{false};
+                const PositionParallelExecutor stopAfterJoin = [&](std::size_t n, const PositionParallelTask& task) {
+                    executor(n, task);
+                    stopBeforeProof.store(true, std::memory_order_relaxed);
+                };
+                const auto interrupted = run_position_parallel_with_arena_budget(
+                  pos, hashBytes, 4, stopAfterJoin, 5000, 50, 0, &stopBeforeProof, config, &plannedProgress, false, storage);
+                tester.test("GPS pooled proof respects a stop between worker join and reconstruction",
+                            interrupted.winner && interrupted.workers[*interrupted.winner].line.status == ProofLineStatus::Stopped
+                            && interrupted.workers[*interrupted.winner].line.moves.empty()
+                            && plannedProgress.nodes() == interrupted.total_nodes
+                            && plannedProgress.arena_bytes() == 0 && pos.key() == partialKey);
+                std_aligned_free(storage);
+            }
+#endif
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
             auto alternateParallelConfig = partialConfig;
             alternateParallelConfig.proof_tree_strict_twofold = true;
@@ -11345,6 +12292,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 reasonWorkers[0].status = reasonWorkers[1].status = DfpnStatus::TableLimit;
                 reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))
                           == "GPS parallel search table limit reached";
+                reasonWorkers[0].path_allocation_failed = true;
+                reasonWorkers[1].twin_allocation_failed = true;
+                reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers, true))
+                          == "GPS table limit reached; allocation failures observed in position, path, twin";
                 reasonWorkers[0].status = DfpnStatus::NodeLimit;
                 reasonWorkers[1].status = DfpnStatus::Stopped;
                 reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))
@@ -11355,6 +12306,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 tester.test("GPS parallel incomplete reason distinguishes worker limits", reasonOk);
                 adapter.set_parallel_executor(4, adapterExecutor);
                 adapter.alloc(8);
+                const bool prepared = adapter.prepare_workers() && adapter.prepare_storage();
+                tester.test("GPS prepares workers before search", prepared);
                 Mate::Dfpn::MateConfig mateConfig;
                 mateConfig.max_nodes = 5000;
                 adapter.set_config(mateConfig);
@@ -11364,16 +12317,47 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                         && adapter.get_current_pv() == adapterPv
                                         && adapter.get_nodes_searched() > 0 && adapter.get_nodes_searched() <= 5000;
                 {
+                    const auto* storage = adapter.storage_.get();
+                    const auto* firstPosition = adapter.positions_.get(0);
+                    const auto* firstSolver = prepared ? &adapter.positions_.solver(0) : nullptr;
+                    const auto* results = adapter.group_.workers.data();
+                    const auto* limits = adapter.group_.worker_table_limits.data();
+                    adapter.alloc(8);
+                    adapter.set_parallel_executor(1, adapterExecutor);
+                    bool reused = prepared && storage && adapter.mate_dfpn(pos).is_ok()
+                               && adapter.group_.workers.size() == 1
+                               && &adapter.positions_.solver(0) == firstSolver
+                               && adapter.group_.workers.data() == results
+                               && adapter.group_.worker_table_limits.data() == limits
+                               && adapter.storage_.get() == storage && adapter.hashfull() == 0
+                               && firstPosition && adapter.positions_.get(0) == firstPosition;
+                    adapter.set_parallel_executor(4, adapterExecutor);
+                    reused = reused && adapter.prepare_workers() && adapter.mate_dfpn(pos).is_ok()
+                          && adapter.group_.workers.size() == 4 && adapter.group_.workers.data() == results
+                          && &adapter.positions_.solver(0) == firstSolver;
+                    tester.test("GPS reuses solver and result buffers across 4/1/4 workers", reused);
+                    adapter.alloc_by_nodes_limit(16385);
+                    reused &= !adapter.storage_;
+                    adapter.set_parallel_executor(3, adapterExecutor);
+                    reused &= adapter.mate_dfpn(pos).is_ok() && adapter.storage_ && !adapter.hashfull();
+                    adapter.alloc(8);
+                    adapter.set_parallel_executor(4, adapterExecutor);
+                    tester.test("GPS reuses position and table storage between searches", reused && !adapter.storage_);
+                }
+                {
                     // Obtain the search-only cost with the same traversal and
                     // verify that a PV request includes validation in its budget.
                     ShortSearchConfig referenceConfig;
                     referenceConfig.proof_tree_oracle_fallback = true;
                     referenceConfig.proof_tree_strict_twofold = true;
-#if defined(GPS_DFPN_RESEARCH_OPTIONS)
-                    // 比較側も研究用adapterと同じ探索・復元設定にする。
-                    referenceConfig.fixed_proof_graph = true;
+                    // 復元分を別に数える点を除き、製品版でも実際の探索・復元設定を使う。
                     referenceConfig.osl_partial_defense = true;
                     referenceConfig.native_move_generation = true;
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
+                    referenceConfig.fixed_proof_graph = true;
+#if !defined(LONG_EFFECT_LIBRARY) && defined(USE_MATE_1PLY)
+                    referenceConfig.single_king_quick_min_depth = 16;
+#endif
                     referenceConfig.fixed_proof_alternate_checks = true;
 #endif
                     const int referenceDepth = std::min<int>(MAX_PLY - 1, int(pos.remaining_state_capacity() - 3));
@@ -16885,6 +17869,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                nullptr, precise);
             std::atomic<bool> stopFive{true};
             const auto stopped = traversal.run(*fivePos, emptyRecords, missingMove, 5, 100000, &stopFive, precise);
+            // 攻方の記録手だけ欠落。子の詰み記録は候補の選択だけに使い、全応手を検証する。
+            if (direct.moves.size() == 5) {
+                ProofTreeConfig recovery;
+                recovery.strict_twofold = recovery.proof_oracle_fallback = true;
+                const auto missing = traversal.run(*fivePos, emptyRecords, missingMove, 5, 100000, nullptr, recovery);
+                const auto check = direct.moves.front();
+                fivePos->do_move(check);
+                Record child(fivePos->hand_of(BLACK), fivePos->hand_of(WHITE));
+                child.proof_disproof = ProofDisproof::checkmate();
+                child.set_proof_pieces(fivePos->hand_of(WHITE));
+                const bool stored = emptyRecords.store(fivePos->board_key(), child);
+                fivePos->undo_move(check);
+                const auto recovered = traversal.run(*fivePos, emptyRecords, missingMove, 5, 100000, nullptr, recovery);
+                const auto budget = traversal.nodes_searched();
+                const auto cut = traversal.run(*fivePos, emptyRecords, missingMove, 5, budget ? budget - 1 : 0, nullptr, recovery);
+                tester.test("GPS missing check can use a proven child within the original budget",
+                            stored && missing.status == ProofLineStatus::MissingProof
+                            && recovered.status == ProofLineStatus::Complete && recovered.moves.size() == 5
+                            && recovered.moves.front() == check && cut.status == ProofLineStatus::NodeLimit
+                            && fivePos->key() == key && fivePos->sfen() == before);
+            }
             tester.test("GPS five-ply proof respects limits and restores the position",
                         direct.status == ProofLineStatus::Complete && direct.moves.size() == 5 && required > 0
                         && exact.status == ProofLineStatus::Complete && exact.moves == direct.moves
@@ -17090,6 +18095,104 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && cyclePos->key() == cycleKey && cyclePos->sfen() == cycleSfen);
         }
         {
+            // 子の記録が誤って詰みを示していても、同玉で逃れるため採用できない。
+            auto board = std::make_unique<Position>();
+            bool ok = !board->set("4k4/9/9/9/9/9/9/9/4K4 b G 1").has_value();
+            const auto original = board->sfen();
+            RecordTable records(BLACK);
+            Record root(board->hand_of(BLACK), board->hand_of(WHITE));
+            root.proof_disproof = ProofDisproof::checkmate();
+            const auto check = USIEngine::to_move(*board, "G*5b");
+            board->do_move(check);
+            Record child(board->hand_of(BLACK), board->hand_of(WHITE));
+            child.proof_disproof = ProofDisproof::checkmate();
+            child.set_proof_pieces(HAND_ZERO);
+            ok &= records.store(board->board_key(), child);
+            board->undo_move(check);
+            ProofTreeConfig recovery;
+            recovery.strict_twofold = recovery.proof_oracle_fallback = true;
+            ProofTreeTraversal tree;
+            const auto line = tree.run(*board, records, root, 5, 100000, nullptr, recovery);
+            tester.test("GPS missing check rejects a child with an unproven escape",
+                        ok && line.status == ProofLineStatus::MissingProof && board->sfen() == original);
+        }
+        {
+            // 5c5b は合法王手だが、同玉の先に証明手がない。別の王手で詰む。
+            auto board = std::make_unique<Position>();
+            const bool ready = !board->set("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1").has_value();
+            const auto before = board->sfen();
+            RecordTable empty(BLACK);
+            Record root(board->hand_of(BLACK), board->hand_of(WHITE));
+            root.proof_disproof = ProofDisproof::checkmate();
+            root.best_move = USIEngine::to_move(*board, "5c5b");
+            ProofTreeTraversal tree;
+            ProofTreeConfig config;
+            config.strict_twofold = true;
+            const auto missing = tree.run(*board, empty, root, 5, 100000, nullptr, config);
+            config.proof_oracle_fallback = true;
+            const auto repaired = tree.run(*board, empty, root, 5, 100000, nullptr, config);
+            const auto budget = tree.nodes_searched();
+            const auto limited = tree.run(*board, empty, root, 5, budget ? budget - 1 : 0, nullptr, config);
+            bool ok = ready && missing.status == ProofLineStatus::MissingProof
+                   && repaired.status == ProofLineStatus::Complete && repaired.moves.size() == 1
+                   && limited.status == ProofLineStatus::NodeLimit && board->sfen() == before;
+            if (ok) {
+                const auto move = repaired.moves.front();
+                ok = board->pseudo_legal(move, true) && board->legal(move) && board->gives_check(move);
+                if (ok) {
+                    board->do_move(move);
+                    ok = !MoveList<LEGAL_ALL>(*board).size();
+                    board->undo_move(move);
+                }
+            }
+            tester.test("GPS proof recovery retries a mating check after a missing continuation", ok);
+        }
+        {
+            // 保存手をたどると4手で元に戻る。両方の攻方局面に1手詰めはない。
+            auto board = std::make_unique<Position>();
+            bool ok = !board->set("8k/9/4Bp1+R1/5l1Gl/6B1S/9/9/9/K8 b P 1").has_value();
+            const auto original = board->sfen();
+            RecordTable table(BLACK);
+            std::vector<Move> played;
+            for (const char* token : {"2c1c", "1a2a", "1c2c", "2a1a"}) {
+                const Move move = USIEngine::to_move(*board, token);
+                if (!move.is_ok() || !board->pseudo_legal(move, true) || !board->legal(move)) {
+                    ok = false;
+                    break;
+                }
+                Record record(board->hand_of(BLACK), board->hand_of(WHITE));
+                record.proof_disproof = ProofDisproof::checkmate();
+                record.set_proof_pieces(HAND_ZERO);
+                if (board->side_to_move() == BLACK) record.best_move = move;
+                ok &= table.store(board->board_key(), record);
+                board->do_move(move);
+                played.push_back(move);
+            }
+            for (auto i = played.rbegin(); i != played.rend(); ++i) board->undo_move(*i);
+            ProofTreeConfig config;
+            config.strict_twofold = true;
+            ProofTreeTraversal tree;
+            const auto root = table.probe(*board);
+            const auto cycle = tree.run(*board, table, root, 20, 100000, nullptr, config);
+            config.proof_oracle_fallback = true;
+            const auto line = tree.run(*board, table, root, 20, 100000, nullptr, config);
+            const auto budget = tree.nodes_searched();
+            const auto limited = tree.run(*board, table, root, 20, budget ? budget - 1 : 0, nullptr, config);
+            ok &= cycle.status == ProofLineStatus::Cycle && line.status == ProofLineStatus::Complete
+               && (line.moves.size() == 3 || line.moves.size() == 5)
+               && limited.status == ProofLineStatus::NodeLimit && board->sfen() == original;
+            for (Move m : line.moves) {
+                if (!board->pseudo_legal(m, true) || !board->legal(m)
+                    || (board->side_to_move() == BLACK && !board->gives_check(m))) {
+                    ok = false;
+                    break;
+                }
+                board->do_move(m);
+            }
+            tester.test("GPS proof recovery can escape a stored cycle with a three-ply mate",
+                        ok && board->checkers() && !MoveList<LEGAL_ALL>(*board).size());
+        }
+        {
             auto rootPos = std::make_unique<Position>();
             const bool positionSet = !rootPos->set("6k1G/4+R3+L/9/6K2/8B/9/9/9/9 b P 5").has_value();
             const auto original = rootPos->sfen();
@@ -17179,6 +18282,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && strictMate.moves == legacyMate.moves && strictMateNodes == countedTree.nodes_searched()
                         && strictProbes == 0 && counted.probes == 1
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
+            {
+                FixedProofDagStudy<CountingProofRecords> countedGraph;
+                BoundedArena countedArena(65536);
+                counted.probes = 0;
+                const auto capped = countedGraph.run(*rootPos, counted, root, 20, 2, countedArena);
+                const auto cappedProbes = counted.probes;
+                counted.probes = 0;
+                const auto cycle = countedGraph.run(*rootPos, counted, root, 20, 1000, countedArena);
+                tester.test("GPS graph skips record probes at the node limit and on revisiting the root",
+                            capped.status == FixedDagStatus::NodeLimit && capped.nodes == 2 && cappedProbes == 0
+                            && cycle.status == FixedDagStatus::Cycle && counted.probes == 1
+                            && countedArena.used() == 0 && rootPos->key() == originalKey);
+                FixedProofDagStudy<RecordTable> proof;
+                BoundedArena arena(65536);
+                const auto limited = proof.run<true>(*rootPos, table, storedRoot, 20, 1, arena);
+                const bool released = arena.used() == 0;
+                const auto mate = proof.run<true>(*rootPos, table, storedRoot, 20, 1000, arena);
+                const bool reused = arena.used() == 0;
+                auto* existing = static_cast<unsigned char*>(arena.allocate(64));
+                if (existing) *existing = 42;
+                const auto occupied = arena.used();
+                const auto shared = proof.run<true>(*rootPos, table, storedRoot, 20, 1000, arena);
+                tester.test("GPS proof releases exclusive storage and preserves prior allocations",
+                            limited.status == FixedDagStatus::NodeLimit && released && reused
+                            && mate.status == FixedDagStatus::Complete && mate.moves == legacyMate.moves
+                            && shared.status == FixedDagStatus::Complete && shared.moves == legacyMate.moves
+                            && existing && *existing == 42 && arena.used() == occupied && rootPos->key() == originalKey);
+                if (existing) arena.release(existing);
+            }
+#endif
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
             FixedProofDagStudy<RecordTable> graph;
             BoundedArena graphArena(1024 * 1024);
@@ -17397,8 +18531,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && liveGraphResult.graph_attempted && !liveGraphResult.fallback_attempted
                         && liveGraphResult.graph_status == FixedDagStatus::Stopped
                         && liveGraphResult.line.status == ProofLineStatus::Stopped
-                        && liveGraphResult.nodes == 2 && liveGraphResult.graph_nodes == 2
-                        && observedGraphProgress == 102 && liveGraphProgress.load() == 102
+                        && liveGraphResult.nodes == 3 && liveGraphResult.graph_nodes == 3
+                        && observedGraphProgress == 103 && liveGraphProgress.load() == 103
                         && liveGraphResult.line.moves.empty()
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
             graphReached.store(false, std::memory_order_relaxed);
@@ -17425,7 +18559,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && !liveAlternateResult.fallback_attempted
                         && liveAlternateResult.line.status == ProofLineStatus::Stopped
                         && liveAlternateResult.graph_status == FixedDagStatus::Stopped
-                        && liveAlternateResult.nodes == 2 && liveGraphProgress.load() == 102
+                        && liveAlternateResult.nodes == 3 && liveGraphProgress.load() == 103
                         && alternateReleased && alternateAfterStop.status == FixedDagStatus::Complete
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
             graphReached.store(false, std::memory_order_relaxed);
@@ -18143,6 +19277,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     limitedRecords.status == DfpnStatus::TableLimit && limitedRecords.nodes > 0
                     && limitedRecords.peak_position_records == 1
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        ShortSearchConfig noPeak;
+        noPeak.track_position_peak = false;
+        const auto withoutPeak = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {0, 1}, noPeak);
+        tester.test("GPS position record limit remains active without peak statistics",
+                    withoutPeak.status == DfpnStatus::TableLimit && withoutPeak.peak_position_records == 0
+                    && withoutPeak.nodes == limitedRecords.nodes && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         const auto generousLimits = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {10000, 10000});
         tester.test("GPS solver retains result and nodes below table limits",
                     generousLimits.status == multiMate.status && generousLimits.nodes == multiMate.nodes

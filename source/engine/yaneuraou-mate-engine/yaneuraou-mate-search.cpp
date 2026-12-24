@@ -71,10 +71,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
                         std::mutex& completionMutex, std::condition_variable& completionCv, std::size_t index,
                         MateGoal goal, bool configurableGoal, bool configurableDfpnGoal, bool gpsGoal) :
         threads(threads), options(options), solver(solver), completionMutex(completionMutex), completionCv(completionCv),
-        index(index), goal(goal), configurableGoal(configurableGoal), configurableDfpnGoal(configurableDfpnGoal), gpsGoal(gpsGoal) {
-        if (index == 0)
-            searchThread = std::thread([this] { search_loop(); });
-    }
+        index(index), goal(goal), configurableGoal(configurableGoal), configurableDfpnGoal(configurableDfpnGoal), gpsGoal(gpsGoal) {}
 
     ~YaneuraOuMateWorker() override {
         if (searchThread.joinable()) {
@@ -114,11 +111,59 @@ class YaneuraOuMateWorker: public Generic::Worker {
     bool searchShutdown = false;
     std::thread searchThread;
 
-    // 探索完了の監視と停止通知はWorker側で行い、探索用スレッドは次の局面でも再利用する。
+    // searchMutexで保護。pvPeriod == 0 は途中PVの予約なし。
+    ElapsedTimer pvTimer{0};
+    TimePoint pvPeriod = 0;
+    TimePoint nextPv = 0;
+
+    void print_pv(const ElapsedTimer& time) {
+        auto elapsed        = std::max(TimePoint(1), time.elapsed());
+        u64  nodes_searched = solver.get_nodes_searched();
+
+        // nps算出
+        u64 nps = nodes_searched * 1000 / elapsed;
+
+        sync_cout << "info time " << elapsed << " nodes " << nodes_searched << " nps " << nps
+                  << " hashfull " << solver.hashfull() << " pv"
+                  << USIEngine::move(solver.get_current_pv()) << sync_endl;
+    }
+
+    void ensure_search_thread() {
+        if (!searchThread.joinable())
+            searchThread = std::thread([this] { search_loop(); });
+    }
+
+    void start_periodic_pv(const ElapsedTimer& time, TimePoint interval) {
+        ensure_search_thread();
+        std::lock_guard<std::mutex> lock(searchMutex);
+        pvTimer = time;
+        pvPeriod = interval;
+        const auto deadline = now() + interval;
+        // 以前の予約で先に起床するなら、その時に新しい予定を確認すればよい。
+        if (!nextPv || deadline < nextPv)
+            searchCv.notify_one();
+        nextPv = deadline;
+    }
+
+    // 時間制限付き等では探索ジョブを実行し、GPSdfpnの無制限探索では
+    // 途中PVだけを担当する。短い探索のたびに起床・完了待ちを繰り返さない。
     void search_loop() {
         std::unique_lock<std::mutex> lock(searchMutex);
         for (;;) {
-            searchCv.wait(lock, [this] { return searchShutdown || searchBusy; });
+            while (!searchShutdown && !searchBusy) {
+                if (!pvPeriod) {
+                    nextPv = 0;
+                    searchCv.wait(lock);
+                    continue;
+                }
+                auto remaining = nextPv - now();
+                if (remaining > 0)
+                    searchCv.wait_for(lock, std::chrono::milliseconds(remaining));
+                else {
+                    print_pv(pvTimer);
+                    nextPv = now() + pvPeriod;
+                }
+            }
             if (searchShutdown) return;
             auto job = std::move(searchJob);
             lock.unlock();
@@ -130,6 +175,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
     }
 
     void start_search_job(std::function<void()> job) {
+        ensure_search_thread();
         {
             std::lock_guard<std::mutex> lock(searchMutex);
             searchJob = std::move(job);
@@ -190,8 +236,9 @@ class YaneuraOuMateWorker: public Generic::Worker {
         config.goal = activeGoal;
         solver.set_config(config);
 
-        // 前回の停止指示を解除してから探索を開始する。
-        solver.dfpn_stop(false);
+        // GPSdfpnの停止解除はgo()でジョブを投入する前に済ませる。
+        // ここで解除すると、投入直後に届いたstopを取り消してしまう。
+        if (!gpsGoal) solver.dfpn_stop(false);
 
 #if defined(GPS_MOVE_COUNT_STUDY)
         gps_move_count.store(0, std::memory_order_relaxed);
@@ -201,66 +248,70 @@ class YaneuraOuMateWorker: public Generic::Worker {
         time.reset();                                    // 探索開始からの経過時間を記録しておく。
         TimePoint completedAt = 0;
 
-        // 探索完了を監視側へ通知する。完了時刻は探索ジョブ終了後に参照する。
-        start_search_job([&]() {
-            auto result = solver.mate_dfpn(rootPos);
-            {
-                std::lock_guard<std::mutex> lock(completionMutex);
-                completedAt = time.elapsed();
-                move = result;
-            }
-            completionCv.notify_one();
-        });
-
         TimePoint lastPvOutput = 0;                      // 前回のPV出力時刻
         TimePoint pvInterval   = options["PvInterval"];  // PV出力間隔
 
-        // 読み筋の出力するヘルパ
-        auto print_pv = [&]() {
-            auto elapsed        = std::max(TimePoint(1), time.elapsed());
-            u64  nodes_searched = solver.get_nodes_searched();
-
-            // nps算出
-            u64 nps = nodes_searched * 1000 / elapsed;
-
-            sync_cout << "info time " << elapsed << " nodes " << nodes_searched << " nps " << nps
-                      << " hashfull " << solver.hashfull() << " pv"
-                      << USIEngine::move(solver.get_current_pv()) << sync_endl;
-        };
-
-
-        // 時間切れ判定するヘルパ
-        // 将棋ではgo mateのあとmateに使う秒数が入ってきている。
-        auto time_up = [&]() { return limits.mate && time.elapsed() >= limits.mate; };
-
-        // 探索の終了を待つ
-        while (!threads.stop && !time_up() && move.load() == Move::resign())
+        // USIの無制限指定はINT32_MAX。GPSdfpnは外部stopが直接届くため、
+        // 時間制限がなければ途中PVの有無にかかわらずメインワーカーで探索できる。
+        const bool direct = gpsGoal && (!limits.mate || limits.mate == INT32_MAX);
+        if (direct)
         {
+            if (pvInterval)
+                start_periodic_pv(time, pvInterval);
+            move = solver.mate_dfpn(rootPos);
+            if (pvInterval)
             {
-                std::unique_lock<std::mutex> lock(completionMutex);
-                const auto remaining = limits.mate ? std::max(TimePoint(0), limits.mate - time.elapsed()) : 100;
-                completionCv.wait_for(lock, std::chrono::milliseconds(std::min(TimePoint(100), remaining)),
-                                      [&] { return threads.stop || move.load() != Move::resign(); });
-            }
-
-            auto elapsed = time.elapsed();
-            if (pvInterval && elapsed > lastPvOutput + pvInterval)
-            {
-                print_pv();
-                lastPvOutput = time.elapsed();
+                // 出力中なら完了を待ち、次の局面に古いPVを出さない。
+                std::lock_guard<std::mutex> lock(searchMutex);
+                pvPeriod = 0;
             }
         }
+        else
+        {
+            // 探索完了を監視側へ通知する。完了時刻は探索ジョブ終了後に参照する。
+            start_search_job([&]() {
+                auto result = solver.mate_dfpn(rootPos);
+                {
+                    std::lock_guard<std::mutex> lock(completionMutex);
+                    completedAt = time.elapsed();
+                    move = result;
+                }
+                completionCv.notify_one();
+            });
 
-        if (threads.stop || time_up())
-            solver.dfpn_stop(true);
-        wait_search_job();
+            // 時間切れ判定するヘルパ
+            // 将棋ではgo mateのあとmateに使う秒数が入ってきている。
+            auto time_up = [&]() { return limits.mate && time.elapsed() >= limits.mate; };
+
+            // 探索の終了を待つ
+            while (!threads.stop && !time_up() && move.load() == Move::resign())
+            {
+                {
+                    std::unique_lock<std::mutex> lock(completionMutex);
+                    const auto remaining = limits.mate ? std::max(TimePoint(0), limits.mate - time.elapsed()) : 100;
+                    completionCv.wait_for(lock, std::chrono::milliseconds(std::min(TimePoint(100), remaining)),
+                                          [&] { return threads.stop || move.load() != Move::resign(); });
+                }
+
+                auto elapsed = time.elapsed();
+                if (pvInterval && elapsed > lastPvOutput + pvInterval)
+                {
+                    print_pv(time);
+                    lastPvOutput = time.elapsed();
+                }
+            }
+
+            if (threads.stop || time_up())
+                solver.dfpn_stop(true);
+            wait_search_job();
+        }
 
 #if defined(GPS_MOVE_COUNT_STUDY)
         sync_cout << "info string GPS_MOVE_COUNT " << gps_move_count.load(std::memory_order_relaxed) << sync_endl;
 #endif
 
         // 最後に必ず1回PVを出力する。
-        print_pv();
+        print_pv(time);
 
         if (limits.mate && completedAt >= limits.mate)
         {
@@ -269,7 +320,11 @@ class YaneuraOuMateWorker: public Generic::Worker {
         else if (move.load() == Move::none())
         {
             if (solver.is_out_of_memory())
+            {
                 sync_cout << "info string Out Of Memory." << sync_endl;
+                if (const char* reason = solver.incomplete_reason())
+                    sync_cout << "info string " << reason << sync_endl;
+            }
             else if (const char* reason = solver.config_error())
                 sync_cout << "info string " << reason << sync_endl;
             else if (const char* reason = solver.incomplete_reason())
@@ -353,19 +408,26 @@ class YaneuraOuMateEngine: public Engine {
         else if (useHistorySolver) configure_history_solver(historySolver, assumeSfenRoot);
         const bool rejectNull = rejectGpsNullMoves
             && std::find(moves_from_game_root.begin(), moves_from_game_root.end(), Move::null()) != moves_from_game_root.end();
-        // GPSの補助スレッドはソルバー内の必要な段階だけ参加する。
-        // 毎局面すべてのworkerに根局面を配布する必要はない。
-        const auto rootsToPrepare = (useHistoryGps || usePositionParallel) ? std::size_t(1) : mateThreads.num_threads();
+        if (usePositionParallel) {
+            // 冒頭で全ワーカーの停止を確認済み。GPSdfpnは補助スレッドに
+            // ソルバー内で局面を渡し、このWorkerのpre_start_searching()は空。
+            // 根の準備と空の処理のために起床・完了待ちを繰り返さない。
+            auto& worker = static_cast<YaneuraOuMateWorker&>(mateThreads.worker(0));
+            const bool copied = worker.rootPos.copy_mate_root_from(pos, 0);
+            ASSERT_LV3(copied);
+            (void) copied;
+            worker.rejectNullHistory.store(rejectNull, std::memory_order_relaxed);
+            worker.limits = limits;
+            positionParallelSolver.dfpn_stop(false);
+            mateThreads.stop = false;
+            mateThreads.run_on_thread(0, [&worker] { worker.start_searching(); });
+            return;
+        }
+        const auto rootsToPrepare = useHistoryGps ? std::size_t(1) : mateThreads.num_threads();
         for (std::size_t i = 0; i < rootsToPrepare; ++i)
             mateThreads.run_on_thread(i, [&, i] {
                 auto& worker = static_cast<YaneuraOuMateWorker&>(mateThreads.worker(i));
-                if (usePositionParallel) {
-                    // 別の Position へ現在の1局面だけをコピーする。元の棋譜は保持する。
-                    const bool copied = worker.rootPos.copy_mate_root_from(pos, 0);
-                    ASSERT_LV3(copied);
-                    (void) copied;
-                }
-                else if (!useHistorySolver || !worker.rootPos.copy_mate_history_from(
+                if (!useHistorySolver || !worker.rootPos.copy_mate_history_from(
                         pos, Mate::GpsDfpn::ValidatedHistoryLimit,
                         useRecursiveWitness ? Mate::GpsDfpn::RecursiveWitnessSolver::MaxPlies
                                             : std::max(Mate::GpsDfpn::HistoryProofSolver::MaxProofPlies,
@@ -375,13 +437,14 @@ class YaneuraOuMateEngine: public Engine {
                 worker.limits = limits;
             });
         mateThreads.wait_for_search_finished();
-        mateThreads.start_thinking(!useHistoryGps && !usePositionParallel);
+        mateThreads.start_thinking(!useHistoryGps);
     }
 
     void stop() override {
         {
             std::lock_guard<std::mutex> lock(completionMutex);
             mateThreads.stop = true;
+            if (usePositionParallel) positionParallelSolver.dfpn_stop(true);
         }
         completionCv.notify_all();
     }
@@ -435,6 +498,7 @@ class YaneuraOuMateEngine: public Engine {
         useHistoryGps = solver_type == history_gps_name;
         usePositionParallel = solver_type == position_parallel_name;
         if (!useHistoryGps) historyGpsSolver.release();
+        if (!usePositionParallel) positionParallelSolver.alloc(0);
         assumeSfenRoot = solver_type == solver_list[12] || solver_type == solver_list[14]
                       || solver_type == solver_list[16] || solver_type == solver_list[18] || solver_type == solver_list[20]
                       || solver_type == solver_list[22];
@@ -595,6 +659,8 @@ class YaneuraOuMateEngine: public Engine {
             task(0);
             mateThreads.wait_for_helpers();
         });
+        if (usePositionParallel && (!positionParallelSolver.prepare_workers() || !positionParallelSolver.prepare_storage()))
+            sync_cout << "info string GPSdfpn worker allocation failed" << sync_endl;
         Generic::resize_with_numa(mateThreads, numaContext.get_numa_config(),
                                   std::string(options["NumaPolicy"]), count, boundNodes);
         mateThreads.set_workers([&](std::size_t i) {

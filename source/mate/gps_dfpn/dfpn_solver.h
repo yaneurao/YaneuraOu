@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <cstdlib>
+#include <deque>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -164,6 +165,7 @@ struct ShortSearchConfig {
     bool skip_proof_reconstruction = false; // 初手だけが必要な場合、根の証明後に手順を復元しない。
     bool depth_scoped_records = false; // 研究用。共有局面記録を残り手数ごとに分離する。
     bool depth_frontier_refutation = false; // 研究用。残り0手の枝を制限内の反証として扱う。
+    bool track_position_peak = true; // 診断用の最大局面記録数。無効時は結果に0を返す。
     SharedMateTable* shared_hints = nullptr; // 終端情報と指し手候補を共有する。
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
     const HASH_KEY* hint_trace_key = nullptr;
@@ -271,6 +273,8 @@ struct DfpnResult {
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
     std::uint64_t traced_defense_hint_promotions = 0;
 #endif
+    bool path_allocation_failed = false;
+    bool twin_allocation_failed = false;
 };
 
 // GPSdfpn の探索本体。並列探索では各ワーカーが共有局面表を参照する。
@@ -298,6 +302,34 @@ class BasicDfpnSolver {
     // 同じ根を探索するワーカーだけで共有する。探索中は変更・破棄しない。
     // 異なる根で局面表を共有する場合も、同時使用するワーカー番号は表内で重複させない。
     void set_restart_signals(PositionRestartSignals* signals) { restart_signals_ = signals; }
+
+    // 探索器と深さ別の作業領域はワーカーに常駐する。共有表・停止通知は
+    // １回の探索だけ有効なので、全ワーカー停止後の証明復元を終えてから外す。
+    bool bind_parallel_search(ConcurrentPositionRecordTable& records, PositionRestartSignals& signals,
+                              unsigned id) {
+        ASSERT_LV3(!shared_records_ && !worker_id_);
+        shared_records_ = &records;
+        restart_signals_ = &signals;
+        return !records.parallel_enabled() || set_worker_id(id);
+    }
+    void release_parallel_search() {
+        shared_records_ = nullptr;
+        restart_signals_ = nullptr;
+        worker_id_.reset();
+        stop_ = nullptr;
+        group_stop_ = nullptr;
+        progress_nodes_ = nullptr;
+        pv_progress_ = nullptr;
+        short_search_ = {};
+        dag_frames_.clear();
+        // 長手数の問題で深くなった分は解放する。子配列は通常1段約21KiB。
+        constexpr std::size_t retainedPlies = 16;
+        if (child_scratch_.size() > retainedPlies) child_scratch_.resize(retainedPlies);
+        if (attack_check_scratch_.size() > retainedPlies) attack_check_scratch_.resize(retainedPlies);
+        if (attack_move_scratch_.size() > retainedPlies) attack_move_scratch_.resize(retainedPlies);
+        if (defense_escape_scratch_.size() > retainedPlies) defense_escape_scratch_.resize(retainedPlies);
+    }
+
     DfpnResult search(Position& pos, std::uint64_t node_limit, int depth_limit,
                               std::uint64_t proof_tree_node_limit = 0,
                               const std::atomic<bool>* stop = nullptr,
@@ -309,7 +341,8 @@ class BasicDfpnSolver {
                               TableMemoryProgress* memory_progress = nullptr,
                               PvProgress* pv_progress = nullptr,
                               RootIterationConfig root_iteration = {},
-                              std::atomic<bool>* group_stop = nullptr) {
+                              std::atomic<bool>* group_stop = nullptr,
+                              void* path_storage = nullptr, void* twin_storage = nullptr) {
 #if defined(GPS_DFPN_TRACE_COMPARE)
         trace_hash_ = 14695981039346656037ULL;
         trace_calls_ = 0;
@@ -372,6 +405,7 @@ class BasicDfpnSolver {
         path_records_collected_ = 0;
         nodes_ = 0;
         invalid_shared_move_ = false;
+        checked_restart_ = 0;
         limit_ = node_limit;
         depth_limit_ = depth_limit;
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -394,16 +428,6 @@ class BasicDfpnSolver {
             return {DfpnStatus::Unsupported, initial, 0};
         if (short_search_.depth_frontier_refutation && !short_search_.depth_scoped_records)
             return {DfpnStatus::Unsupported, initial, 0};
-        // 再帰中に外側のvectorを伸ばすと親の参照が無効になるので先に確保する。
-        const auto scratch_size = std::size_t(depth_limit) + 1;
-        if (child_scratch_.size() < scratch_size)
-            child_scratch_.resize(scratch_size);
-        if (attack_check_scratch_.size() < scratch_size)
-            attack_check_scratch_.resize(scratch_size);
-        if (piece_numbers_ && attack_move_scratch_.size() < scratch_size)
-            attack_move_scratch_.resize(scratch_size);
-        if (defense_escape_scratch_.size() < scratch_size)
-            defense_escape_scratch_.resize(scratch_size);
         if (need_numbers && !piece_numbers_)
             return {DfpnStatus::Unsupported, initial, 0};
 #if defined(YANEURAOU_MATE_ENGINE)
@@ -425,10 +449,12 @@ class BasicDfpnSolver {
                 record_storage->set_depth_scope(pos, depth_limit, short_search_.depth_frontier_refutation);
         }
         auto& records = *record_storage;
-        BoundedArena twin_arena(table_limits_.path_twin_bytes, memory_progress ? &memory_progress->twin : nullptr);
-        BoundedArena path_arena(table_limits_.path_record_bytes, memory_progress ? &memory_progress->path : nullptr);
+        BoundedArena twin_arena(table_limits_.path_twin_bytes, memory_progress ? &memory_progress->twin : nullptr,
+                                nullptr, twin_storage);
+        BoundedArena path_arena(table_limits_.path_record_bytes, memory_progress ? &memory_progress->path : nullptr,
+                                nullptr, path_storage);
         PathTable paths(pos.side_to_move(), table_limits_.path_twin_bytes ? &twin_arena : nullptr,
-                        table_limits_.path_record_bytes ? &path_arena : nullptr);
+                        table_limits_.path_record_bytes ? &path_arena : nullptr, true, worker_id_.has_value());
         // 表は反復間で保持し、手順依存の循環記録は毎回クリアする。
         // 各反復の上限とは別に、全反復の合計ノード数をnode_limit以下に抑える。
         std::uint64_t iteration_limit = root_iteration.initial_nodes
@@ -470,6 +496,8 @@ class BasicDfpnSolver {
             && result.record.proof_disproof.is_checkmate_fail())
             status = DfpnStatus::DepthLimit;
         DfpnResult output{status, result.record, nodes_};
+        output.path_allocation_failed = path_arena.allocation_failed();
+        output.twin_allocation_failed = twin_arena.allocation_failed();
         output.path_collections = path_collections_;
         output.path_records_collected = path_records_collected_;
         output.record_collections = record_collections_;
@@ -516,74 +544,32 @@ class BasicDfpnSolver {
             if (!group_stop_->compare_exchange_strong(expected, true, std::memory_order_relaxed)) {
                 // 既に別ワーカーが確定していれば、手順復元を重複させない。
                 output.status = DfpnStatus::Stopped;
-                return output;
             }
         }
-        if (status == DfpnStatus::Complete && result.record.proof_disproof.is_checkmate_success()
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
+        // 並列探索の手順復元は全ワーカーの終了後。各ワーカーの専用表は
+        // 勝敗にかかわらずここで参照を終えるので、区画ごと返却できる。
+        if (group_stop_ && short_search_.skip_proof_reconstruction && !short_search_.proof_tree_require_shortest
+            && path_storage && twin_storage)
+            paths.retire_for_proof_reuse();
+#endif
+        if (output.status == DfpnStatus::Complete && result.record.proof_disproof.is_checkmate_success()
             && !(short_search_.skip_proof_reconstruction && !short_search_.proof_tree_require_shortest))
         {
-            if (proof_tree_node_limit || short_search_.proof_tree_uses_search_budget)
-            {
-                const auto remaining = node_limit > nodes_ ? node_limit - nodes_ : 0;
-                const auto proof_limit = proof_tree_node_limit ? proof_tree_node_limit : node_limit;
-                const auto tree_limit = short_search_.proof_tree_uses_search_budget
-                                      ? std::min(proof_limit, remaining) : proof_limit;
-                const ProofTreeConfig proof_config{
-                  short_search_.shorten_proof_tree, short_search_.cache_proof_short_mate,
-                  short_search_.proof_tree_oracle_fallback, short_search_.proof_tree_five_ply_root,
-                  short_search_.proof_tree_seven_ply_root, short_search_.proof_tree_nine_ply_root,
-                  short_search_.proof_tree_eleven_ply_root, short_search_.proof_tree_require_shortest,
-                  short_search_.proof_tree_prefer_proof_move, short_search_.proof_tree_strict_twofold};
-#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
-                if (short_search_.fixed_proof_graph && proof_config.strict_twofold
-                    && !proof_config.require_shortest_root && path_arena.capacity()
-                    && (!stop || !stop->load(std::memory_order_relaxed))) {
-                    // 手順表は探索終了後の復元では使わない。領域を返してグラフに再利用する。
-                    paths.retire_for_proof_reuse();
-                    const auto make_proof = [&](auto alternate) {
-                        return fixed_proof_with_fallback_study<Records, decltype(alternate)::value>(
-                          pos, records, result.record, depth_limit, tree_limit, path_arena, stop, proof_config,
-                          {short_search_.proof_tree_uses_search_budget ? progress_nodes_ : nullptr, nodes_},
-                          short_search_.fixed_proof_graph_node_limit
-#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
-                          , short_search_.fixed_proof_sink
-#endif
-                          );
-                    };
-                    auto proof = short_search_.fixed_proof_alternate_checks
-                               ? make_proof(std::true_type{}) : make_proof(std::false_type{});
-                    output.line = std::move(proof.line);
-                    output.proof_tree_nodes = proof.nodes;
-                    output.fixed_proof_graph_nodes = proof.graph_nodes;
-                    output.fixed_proof_graph_status = proof.graph_status;
-                    output.fixed_proof_graph_attempted = proof.graph_attempted;
-                    output.fixed_proof_graph_fallback = proof.fallback_attempted;
-                    output.proof_tree_cache_hits = proof.cache_hits;
-                    output.proof_tree_descendant_orders = proof.descendant_orders;
-                    output.proof_tree_oracle_attempts = proof.oracle_attempts;
-                    output.proof_tree_oracle_moves = proof.oracle_moves;
-                } else
-#endif
-                {
-                    BasicProofTreeTraversal<Records> traversal;
-                    output.line = traversal.run(pos, records, result.record, depth_limit, tree_limit, stop, proof_config);
-                    output.proof_tree_nodes = traversal.nodes_searched();
-                    output.proof_tree_cache_hits = traversal.short_mate_cache_hits();
-                    output.proof_tree_descendant_orders = traversal.descendant_proof_orders();
-                    output.proof_tree_oracle_attempts = traversal.oracle_attempts();
-                    output.proof_tree_oracle_moves = traversal.oracle_moves();
-                }
-                if (short_search_.proof_tree_uses_search_budget) {
-                    add_nodes(output.proof_tree_nodes);
-                    output.nodes = nodes_;
-                }
-            }
-            else if (short_search_.proof_tree_require_shortest)
-                output.line = {ProofLineStatus::MissingProof, {}};
-            else
-                output.line = reconstruct_proof_line(pos, records, result.record, depth_limit, stop);
+            reconstruct(pos, records, output, node_limit, proof_tree_node_limit, path_arena, &paths);
         }
         return output;
+    }
+
+    // 全ワーカーの終了後、探索時の手順表を破棄した領域で勝者だけが復元する。
+    // ノード上限・進捗・停止フラグは勝者の探索時の設定を引き継ぐ。
+    void reconstruct_shared(Position& pos, DfpnResult& output, std::uint64_t proof_tree_node_limit,
+                            BoundedArena& arena) {
+        static_assert(std::is_same_v<Records, SharedPositionRecordView>);
+        SharedPositionRecordView records(*shared_records_, pos.side_to_move());
+        if (short_search_.depth_scoped_records)
+            records.set_depth_scope(pos, depth_limit_, short_search_.depth_frontier_refutation);
+        reconstruct(pos, records, output, limit_, proof_tree_node_limit, arena, nullptr);
     }
 
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -627,6 +613,72 @@ class BasicDfpnSolver {
         }
     }
 
+    void reconstruct(Position& pos, Records& records, DfpnResult& output, std::uint64_t node_limit,
+                     std::uint64_t proof_tree_node_limit, BoundedArena& path_arena, PathTable* paths) {
+        const auto depth_limit = depth_limit_;
+        const auto* stop = stop_;
+        if (proof_tree_node_limit || short_search_.proof_tree_uses_search_budget)
+        {
+            const auto remaining = node_limit > nodes_ ? node_limit - nodes_ : 0;
+            const auto proof_limit = proof_tree_node_limit ? proof_tree_node_limit : node_limit;
+            const auto tree_limit = short_search_.proof_tree_uses_search_budget
+                                  ? std::min(proof_limit, remaining) : proof_limit;
+            const ProofTreeConfig proof_config{
+              short_search_.shorten_proof_tree, short_search_.cache_proof_short_mate,
+              short_search_.proof_tree_oracle_fallback, short_search_.proof_tree_five_ply_root,
+              short_search_.proof_tree_seven_ply_root, short_search_.proof_tree_nine_ply_root,
+              short_search_.proof_tree_eleven_ply_root, short_search_.proof_tree_require_shortest,
+              short_search_.proof_tree_prefer_proof_move, short_search_.proof_tree_strict_twofold};
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
+            if (short_search_.fixed_proof_graph && proof_config.strict_twofold
+                && !proof_config.require_shortest_root && path_arena.capacity()
+                && (!stop || !stop->load(std::memory_order_relaxed))) {
+                // 手順表は探索終了後の復元では使わない。領域を返してグラフに再利用する。
+                if (paths) paths->retire_for_proof_reuse();
+                const auto make_proof = [&](auto alternate) {
+                    return fixed_proof_with_fallback_study<Records, decltype(alternate)::value, true>(
+                      pos, records, output.record, depth_limit, tree_limit, path_arena, stop, proof_config,
+                      {short_search_.proof_tree_uses_search_budget ? progress_nodes_ : nullptr, nodes_},
+                      short_search_.fixed_proof_graph_node_limit
+#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
+                      , short_search_.fixed_proof_sink
+#endif
+                      );
+                };
+                auto proof = short_search_.fixed_proof_alternate_checks
+                           ? make_proof(std::true_type{}) : make_proof(std::false_type{});
+                output.line = std::move(proof.line);
+                output.proof_tree_nodes = proof.nodes;
+                output.fixed_proof_graph_nodes = proof.graph_nodes;
+                output.fixed_proof_graph_status = proof.graph_status;
+                output.fixed_proof_graph_attempted = proof.graph_attempted;
+                output.fixed_proof_graph_fallback = proof.fallback_attempted;
+                output.proof_tree_cache_hits = proof.cache_hits;
+                output.proof_tree_descendant_orders = proof.descendant_orders;
+                output.proof_tree_oracle_attempts = proof.oracle_attempts;
+                output.proof_tree_oracle_moves = proof.oracle_moves;
+            } else
+#endif
+            {
+                BasicProofTreeTraversal<Records> traversal;
+                output.line = traversal.run(pos, records, output.record, depth_limit, tree_limit, stop, proof_config);
+                output.proof_tree_nodes = traversal.nodes_searched();
+                output.proof_tree_cache_hits = traversal.short_mate_cache_hits();
+                output.proof_tree_descendant_orders = traversal.descendant_proof_orders();
+                output.proof_tree_oracle_attempts = traversal.oracle_attempts();
+                output.proof_tree_oracle_moves = traversal.oracle_moves();
+            }
+            if (short_search_.proof_tree_uses_search_budget) {
+                add_nodes(output.proof_tree_nodes);
+                output.nodes = nodes_;
+            }
+        }
+        else if (short_search_.proof_tree_require_shortest)
+            output.line = {ProofLineStatus::MissingProof, {}};
+        else
+            output.line = reconstruct_proof_line(pos, records, output.record, depth_limit, stop);
+    }
+
     struct Result { DfpnStatus status; Record record; };
     static bool valid_stored_move(const Position& pos, Color attacker, const Record& record) {
         const Move best = record.best_move;
@@ -644,9 +696,8 @@ class BasicDfpnSolver {
     }
     // 単独探索では通知を受け取らないため、呼び出し側で結果の生成・破棄ごと省く。
     // 更新通知を受けたら該当局面まで戻り、局面表を再照会する。
-    // 通知が現在の祖先にない場合は根で捨てる。担当はスコープ終了時に解除される。
+    // 経路外の通知は深い局面ではその場で、浅い局面では根で捨てる。担当はスコープ終了時に解除される。
     std::optional<Result> poll_restart(const Position& pos, Records& records, const PathTable& paths, int depth,
-                                       const Record& current,
                                        std::optional<ConcurrentPositionRecordTable::WorkingGuard>& working) {
         if constexpr (!std::is_same_v<Records, SharedPositionRecordView>) return std::nullopt;
         ASSERT_LV3(worker_id_ && restart_signals_);
@@ -659,7 +710,20 @@ class BasicDfpnSolver {
         }();
         const PositionRestartSignals::RestartKey here{pos.board_key(), pos.hand_of(BLACK), paths.attack(), remaining};
         if (!(signal->key == here)) {
-            if (depth > 0) return Result{DfpnStatus::Restart, current};
+            // 保存時から通知を受け取る間に、対象局面から既に戻っていることがある。
+            // 長手数では経路外の通知で根まで巻き戻さない。祖先へ戻る間の照会は
+            // 同じ通知につき一度でよい。手数制限付きは残り手数も区別する。
+            if (depth >= 128 && remaining == -1 && signal->sequence != checked_restart_) {
+                const auto* target = paths.probe(signal->key.board, signal->key.black);
+                if (!target || !target->visiting || signal->key.attacker != paths.attack()
+                    || signal->key.remaining != -1) {
+                    restart_signals_->clear_restart(*worker_id_, *signal);
+                    return std::nullopt;
+                }
+                checked_restart_ = signal->sequence;
+            }
+            // 巻き戻し中は親が状態だけを見て再選択する。子の記録や拡張マスクは複製しない。
+            if (depth > 0) return Result{DfpnStatus::Restart, {}};
             restart_signals_->clear_restart(*worker_id_, *signal);
             return std::nullopt;
         }
@@ -735,10 +799,7 @@ class BasicDfpnSolver {
             // そのため追跡中の表照会は現在のPositionに依存しない。
             // 本家と同じく、盤面を進めず子のキーから合流元を調べる。
             // 子キーが構成できない場合は、従来どおり実着手して調べる。
-            const auto key = child.state.child_key && child.state.child_key->move == child.move
-                           ? std::optional<PredecessorKey>(child.state.child_key->position())
-                           : successor_key(pos.board_key(), {pos.hand_of(BLACK), pos.hand_of(WHITE)},
-                                           pos.side_to_move(), child.move, pos.piece_on(child.move.to_sq()));
+            const auto key = child_key_without_move(pos, child.move);
             DagTraceStatus result;
             if (key)
                 result = trace_dag_source(key->board, child.state.record.stands, key->turn,
@@ -783,10 +844,7 @@ class BasicDfpnSolver {
         const Piece captured = pos.piece_on(child.move.to_sq());
         std::optional<PredecessorKey> key;
         if (!needs_position)
-            key = child.state.child_key && child.state.child_key->move == child.move
-                ? std::optional<PredecessorKey>(child.state.child_key->position())
-                : successor_key(pos.board_key(), {pos.hand_of(BLACK), pos.hand_of(WHITE)},
-                                pos.side_to_move(), child.move, captured);
+            key = child_key_without_move(pos, child.move);
         if (!key)
             pos.do_move(child.move);
         ++dag_final_attempts_;
@@ -864,11 +922,32 @@ class BasicDfpnSolver {
             return;
         last_record_collection_check_ = nodes_;
         ++record_collections_;
-        records_collected_ += records.collect(record_collection_.node_threshold);
+        if constexpr (std::is_same_v<Records, SharedPositionRecordView>)
+            records_collected_ += records.collect_if_due(record_collection_.node_threshold, record_collection_.trigger, force);
+        else
+            records_collected_ += records.collect(record_collection_.node_threshold);
+    }
+
+    // 部分GC後の空きは他ワーカーも使う。再試行に失敗した場合に限り、
+    // 最後に一度だけ全区画を対象に回収してから登録をやり直す。
+    template<typename Retry>
+    bool retry_after_collection(Records& records, Retry retry) {
+        maybe_collect_records(records, true);
+        if (retry()) return true;
+        if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
+            if (worker_id_ && record_collection_.trigger) {
+                ++record_collections_;
+                records_collected_ += shared_records_->collect_if_due(
+                  record_collection_.node_threshold, record_collection_.trigger, true, true);
+                return retry();
+            }
+        }
+        return false;
     }
 
     void note_position_records(const Records& records) {
-        peak_position_records_ = std::max(peak_position_records_, records.size());
+        if (short_search_.track_position_peak)
+            peak_position_records_ = std::max(peak_position_records_, records.size());
     }
 
     static std::optional<ProofDisproof> make_value(std::uint64_t proof, std::uint64_t disproof) {
@@ -932,8 +1011,7 @@ class BasicDfpnSolver {
         bool stored = records.store(pos.board_key(), record);
         if (!stored)
         {
-            maybe_collect_records(records, true);
-            stored = records.store(pos.board_key(), record);
+            stored = retry_after_collection(records, [&] { return records.store(pos.board_key(), record); });
         }
         note_position_records(records);
         return stored;
@@ -958,8 +1036,7 @@ class BasicDfpnSolver {
         };
         if (!enter()) {
             working.reset();
-            maybe_collect_records(records, true);
-            if (!enter()) return false;
+            if (!retry_after_collection(records, enter)) return false;
         }
         note_position_records(records);
         return true;
@@ -1017,12 +1094,13 @@ class BasicDfpnSolver {
         if (working && !record.proof_disproof.is_loop_detection()) {
             if (!can_store_record(pos, records, record)) return false;
             if (!working->store_and_leave(record)) {
-                maybe_collect_records(records, true);
-                if (!working->store_and_leave(record)) return false;
+                if (!retry_after_collection(records, [&] { return working->store_and_leave(record); })) return false;
             }
-            // 保存時に他ワーカーの確定値が返ることがある。局面hashの完全衝突でも
-            // 不正手を返さないよう、通常の局面表照会と同じ検証を行う。
-            if (!valid_stored_move(pos, working->attacker(), record)) {
+            // 自分がこの局面で読んだ生成手と完全一致する場合だけ再検査を省く。
+            // 他ワーカーの確定手など別の手が返った場合は通常の局面表照会と同じ検証が必要。
+            if (working->played_move_matches(record.best_move)) {
+                ASSERT_LV5(valid_stored_move(pos, working->attacker(), record));
+            } else if (!valid_stored_move(pos, working->attacker(), record)) {
                 invalid_shared_move_ = true;
                 return false;
             }
@@ -1530,8 +1608,8 @@ class BasicDfpnSolver {
         }
         std::vector<Move> history_order;
         std::optional<CheckMoves> generated_checks;
-        auto* reusable_checks = std::size_t(depth) < attack_check_scratch_.size()
-                              ? &attack_check_scratch_[depth] : nullptr;
+        auto* reusable_checks = &depth_slot(attack_check_scratch_, depth);
+        auto* move_buffers = piece_numbers_ ? &depth_slot(attack_move_scratch_, depth) : nullptr;
         bool hint_checks_borrowed = false;
         const std::vector<Move>* ordered_moves = nullptr;
         std::optional<Record> preprobed_record;
@@ -1623,7 +1701,7 @@ class BasicDfpnSolver {
                     || canonical != expected.moves || direct->moves != expected_order) std::abort();
                 direct_checks_verified.fetch_add(1, std::memory_order_relaxed);
 #endif
-                history_order = std::move(attack_move_scratch_[depth].ordered);
+                history_order = std::move(move_buffers->ordered);
                 history_order = direct->moves;
                 generated_checks = std::move(*direct);
                 canonicalize_restricted_checks(generated_checks->moves);
@@ -1634,15 +1712,15 @@ class BasicDfpnSolver {
         if (!short_search_.native_move_generation && piece_numbers_ && !generated_checks
             && !(preprobed_record && preprobed_record->proof_disproof.is_final()))
         {
-            generated_checks = generate_check_moves(pos, false, &attack_move_scratch_[depth].checks);
+            generated_checks = generate_check_moves(pos, false, &move_buffers->checks);
 #if defined(GPS_DFPN_TRACE_COMPARE)
             if (short_search_.osl_fixed_depth_estimate)
                 append_osl_duplicate_open_knight_checks(pos, generated_checks->moves);
 #endif
-            history_order = std::move(attack_move_scratch_[depth].ordered);
+            history_order = std::move(move_buffers->ordered);
             history_order = generated_checks->moves;
             if (order_osl_generated_checks(pos, *piece_numbers_, history_order,
-                                           &attack_move_scratch_[depth].ordering))
+                                           &move_buffers->ordering))
             {
                 order_osl_segments(pos, history_order);
                 ordered_moves = &history_order;
@@ -1656,7 +1734,7 @@ class BasicDfpnSolver {
         ) {
             if (!generated_checks) {
                 generated_checks = generate_check_moves(pos, false, reusable_checks);
-                hint_checks_borrowed = reusable_checks != nullptr;
+                hint_checks_borrowed = true;
             }
             const auto& legal = generated_checks->moves;
             if (std::find(legal.begin(), legal.end(), shared_hint) != legal.end()) {
@@ -1669,7 +1747,7 @@ class BasicDfpnSolver {
                 }
             }
         }
-        auto& attack_buffer = child_scratch_[depth].attack();
+        auto& attack_buffer = depth_slot(child_scratch_, depth).attack();
         auto node = prepare_attack_node(pos, records, paths, path, short_search_.osl_move_order, ordered_moves,
                                         generated_checks ? &*generated_checks : nullptr, nullptr, 0,
                                         Move::none(), PIECE_NB, false, &attack_buffer,
@@ -1680,7 +1758,8 @@ class BasicDfpnSolver {
 #else
                                         false, false,
 #endif
-                                        reusable_checks, preprobed_record ? &*preprobed_record : nullptr);
+                                        reusable_checks, preprobed_record ? &*preprobed_record : nullptr,
+                                        short_search_.native_move_generation);
         // ノード準備後は、生成・並べ替え用の配列を再帰先が参照しない。
         // 本家のノード内配列と同じく、次にこの深さを使うときに再利用する。
         if (hint_checks_borrowed) {
@@ -1690,9 +1769,9 @@ class BasicDfpnSolver {
         if (generated_checks && piece_numbers_)
         {
             generated_checks->moves.clear();
-            attack_move_scratch_[depth].checks.swap(generated_checks->moves);
+            move_buffers->checks.swap(generated_checks->moves);
             history_order.clear();
-            attack_move_scratch_[depth].ordered.swap(history_order);
+            move_buffers->ordered.swap(history_order);
         }
         ChildBufferLease<decltype(node.children)> attackBuffer(node.children, attack_buffer);
         if (stopped())
@@ -1737,34 +1816,53 @@ class BasicDfpnSolver {
         std::optional<ConcurrentPositionRecordTable::WorkingGuard> working;
         if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
             if (worker_id_) {
-                auto initial = node.record_for_table();
-                if (!initial) return {DfpnStatus::Unsupported, node.record};
-                initial->last_move = recordedLastMove;
-                initial->last_captured = recordedLastCapture;
-                if (!begin_work(pos, records, paths, working, *initial, depth))
+                // 並べ替えがないときは子の印を含む記録全体の複製を省く。
+                // 担当登録では表に残っていた直前手を使い、探索には今回の手を戻す。
+                bool entered;
+                if (!node.move_order) {
+                    node.record.last_move = recordedLastMove;
+                    node.record.last_captured = recordedLastCapture;
+                    entered = begin_work(pos, records, paths, working, node.record, depth);
+                    node.record.set_last_move(incoming_move, incoming_move.is_ok() ? pos.captured_piece() : PIECE_NB);
+                } else {
+                    auto initial = node.record_for_table();
+                    if (!initial) return {DfpnStatus::Unsupported, node.record};
+                    initial->last_move = recordedLastMove;
+                    initial->last_captured = recordedLastCapture;
+                    entered = begin_work(pos, records, paths, working, *initial, depth);
+                }
+                if (!entered)
                     return {DfpnStatus::TableLimit, node.record};
             }
         }
-        const auto average = attack_frontier_proof_average(node);
+        const auto policy = child_search_policy().for_attack(depth);
+        const auto average = policy.slack ? 1u : attack_frontier_proof_average(node);
         bool first = true;
         while (true)
         {
             if (stopped())
                 return {DfpnStatus::Stopped, node.record};
-            if (worker_id_ && restart_signals_)
+            if (worker_id_ && restart_signals_ && restart_signals_->has_restart(*worker_id_))
             {
-                if (auto restart = poll_restart(pos, records, paths, depth, node.record, working)) {
-                    if (restart->status != DfpnStatus::Refresh) return *restart;
+                if (auto restart = poll_restart(pos, records, paths, depth, working)) {
+                    if (restart->status != DfpnStatus::Refresh) return std::move(*restart);
                     if (node.move_order && !node.move_order->to_ordered(restart->record))
                         return {DfpnStatus::Unsupported, node.record};
                     merge_restart_progress(restart->record, node.record);
                     node.record = std::move(restart->record);
                 }
             }
-            const auto it = select_attack_iteration<true>(pos, node, path, threshold, average, nodes_, limit_, first,
-                                                     visit.path_record().distance, nullptr, bool(working));
+            // 通常のGPSdfpnでは王手の合流による反証数の膨張を抑える。
+            // OSL照合用の探索は従来の合流判定を使う。
+            auto select = [&](auto weak) {
+                return select_attack_iteration<true, true, decltype(weak)::value>(
+                  pos, node, path, threshold, average, nodes_, limit_, first,
+                  visit.path_record().distance, nullptr, bool(working), false, nullptr, nullptr, false, policy);
+            };
+            auto it = short_search_.native_move_generation ? select(std::true_type{}) : select(std::false_type{});
             first = false;
-            node.record.dag_moves = it.dag_moves;
+            if (!short_search_.native_move_generation)
+                node.record.dag_moves = std::move(it.dag_moves);
             threshold = it.threshold;
             if (it.status == AttackIterationStatus::Unsupported)
                 return {DfpnStatus::Unsupported, node.record};
@@ -1812,6 +1910,7 @@ class BasicDfpnSolver {
             const auto index = it.next_index;
             const Move move = node.children[index].move;
             node.record.best_move = move;
+            if (working) working->remember_played_move(move);
             PathEncoding next_path = path;
             next_path.push(move);
             const auto path_generation = paths.generation();
@@ -1902,24 +2001,20 @@ class BasicDfpnSolver {
 #endif
         std::optional<std::vector<Move>> history_order;
         std::optional<EscapeMoves> generated_escapes;
-        auto* reusable_escapes = std::size_t(depth) < defense_escape_scratch_.size()
-                               ? &defense_escape_scratch_[depth] : nullptr;
+        auto* reusable_escapes = &depth_slot(defense_escape_scratch_, depth);
         bool escapes_borrowed = false;
         const auto generate_escapes = [&] {
             generated_escapes = generate_escape_moves(pos, false, reusable_escapes);
-            escapes_borrowed = reusable_escapes != nullptr;
+            escapes_borrowed = true;
         };
         std::optional<Record> preprobed_record;
         bool partial_defense = false;
         Square record_last_to = SQ_NB;
         if (piece_numbers_ || short_search_.osl_partial_defense)
         {
-            // 単独使用なら、この局面の照会から準備まで表が変わらない。
-            if constexpr (std::is_same_v<Records, RecordTable>)
+            // 応手の順序と子の印には同じ照会結果を使う。並列時も照会後にロックは保持しない。
+            if constexpr (std::is_same_v<Records, RecordTable> || std::is_same_v<Records, SharedPositionRecordView>)
                 if (pos.checkers())
-                    preprobed_record = records.probe(pos);
-            if constexpr (std::is_same_v<Records, SharedPositionRecordView>)
-                if (!records.parallel_enabled() && pos.checkers())
                     preprobed_record = records.probe(pos);
             // 本家と同じく、確定値があれば応手生成前にノード準備へ渡す。
             const bool skip_escapes = preprobed_record && preprobed_record->proof_disproof.is_final();
@@ -1944,11 +2039,17 @@ class BasicDfpnSolver {
                     const auto ordered_escapes = [&](bool full) {
                         if (short_search_.native_move_generation)
                             return osl_escape_dfpn_order(pos, nullptr, escapes.moves, last_to, full,
-                                                               nullptr, nullptr, &defense_order_result_scratch_);
+                                                               nullptr, &defense_order_scratch_, &defense_order_result_scratch_);
                         return osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to, full,
                                                      nullptr, &defense_order_scratch_, &defense_order_result_scratch_);
                     };
                     history_order = ordered_escapes(!partial_defense);
+                    // 合法応手が唯一で部分幅にも入ったなら、後で追加する手はない。
+                    // 部分幅の証明を未確定に戻して同じ応手を再探索するのを避ける。
+                    // 複数手では全幅への移行時期が探索順に影響するので従来どおり。
+                    if (short_search_.native_move_generation && partial_defense && escapes.moves.size() == 1
+                        && history_order && *history_order == escapes.moves)
+                        partial_defense = false;
                     if (!history_order || (partial_defense && history_order->empty()))
                     {
                         if (partial_defense && history_order && history_order->empty())
@@ -1996,7 +2097,7 @@ class BasicDfpnSolver {
 #else
         const bool sequential_defense = false;
 #endif
-        auto& defense_buffer = child_scratch_[depth].defense();
+        auto& defense_buffer = depth_slot(child_scratch_, depth).defense();
         auto node = prepare_defense_node(pos, records, paths, path, short_search_.osl_move_order,
                                          history_order ? &*history_order : nullptr, partial_defense,
                                          generated_escapes ? &*generated_escapes : nullptr,
@@ -2007,7 +2108,7 @@ class BasicDfpnSolver {
                                          false,
 #endif
                                          &defense_buffer, sequential_defense,
-                                         preprobed_record ? &*preprobed_record : nullptr, reusable_escapes);
+                                         preprobed_record ? &*preprobed_record : nullptr, reusable_escapes, true);
         // 応手と順序の変換結果はnodeが所有する。再帰前に生成用の領域を戻す。
         if (escapes_borrowed) {
             generated_escapes->moves.clear();
@@ -2213,7 +2314,7 @@ class BasicDfpnSolver {
                     && short_result.status == ShortMateStatus::NotFound)
                 {
                     child.state.record.proof_disproof = osl_attack_estimate(pos);
-                    if (defer_grandparent)
+                    if (defer_grandparent && !short_search_.native_move_generation)
                     {
                         d2_disproof_sum += child.state.record.proof_disproof.disproof();
                         ++d2_frontier_count;
@@ -2308,20 +2409,27 @@ class BasicDfpnSolver {
         std::optional<ConcurrentPositionRecordTable::WorkingGuard> working;
         if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
             if (worker_id_) {
-                auto initial = node.record_for_table();
-                if (!initial) return {DfpnStatus::Unsupported, node.record};
-                if (!begin_work(pos, records, paths, working, *initial, depth))
-                    return {DfpnStatus::TableLimit, node.record};
+                if (!node.move_order && !node.move_subset) {
+                    if (!begin_work(pos, records, paths, working, node.record, depth))
+                        return {DfpnStatus::TableLimit, node.record};
+                } else {
+                    auto initial = node.record_for_table();
+                    if (!initial) return {DfpnStatus::Unsupported, node.record};
+                    if (!begin_work(pos, records, paths, working, *initial, depth))
+                        return {DfpnStatus::TableLimit, node.record};
+                }
             }
         }
+        const auto policy = child_search_policy().for_defense(depth);
         std::uint64_t average_sum = 0, average_count = 0;
-        for (const auto& child : node.children)
-            if (!child.skipped && !child.state.record.proof_disproof.is_final()
-                && child.state.record.node_count == 0)
-            {
-                average_sum += child.state.record.proof_disproof.disproof();
-                ++average_count;
-            }
+        if (!policy.slack && !defer_grandparent)
+            for (const auto& child : node.children)
+                if (!child.skipped && !child.state.record.proof_disproof.is_final()
+                    && child.state.record.node_count == 0)
+                {
+                    average_sum += child.state.record.proof_disproof.disproof();
+                    ++average_count;
+                }
         const auto average = static_cast<std::uint32_t>(defer_grandparent
           ? (d2_frontier_count ? d2_disproof_sum / d2_frontier_count : 1)
           : (average_count ? average_sum / average_count : 1));
@@ -2330,10 +2438,10 @@ class BasicDfpnSolver {
         {
             if (stopped())
                 return {DfpnStatus::Stopped, node.record};
-            if (worker_id_ && restart_signals_)
+            if (worker_id_ && restart_signals_ && restart_signals_->has_restart(*worker_id_))
             {
-                if (auto restart = poll_restart(pos, records, paths, depth, node.record, working)) {
-                    if (restart->status != DfpnStatus::Refresh) return *restart;
+                if (auto restart = poll_restart(pos, records, paths, depth, working)) {
+                    if (restart->status != DfpnStatus::Refresh) return std::move(*restart);
                     // 他のワーカーが全幅へ移行済みなら、親へ戻して全候補を再生成する。
                     if (partial_defense && restart->record.need_full_width > node.record.need_full_width) {
                         if (node.move_subset) {
@@ -2363,7 +2471,7 @@ class BasicDfpnSolver {
                 }
             }
             const auto it = select_defense_iteration<true>(pos, node, path, visit.path_record().distance,
-                                                     threshold, average, nodes_, limit_, first, nullptr, bool(working));
+                                                     threshold, average, nodes_, limit_, first, nullptr, bool(working), policy);
             first = false;
             node.record.false_branch = it.false_branch;
             threshold = it.threshold;
@@ -2429,6 +2537,7 @@ class BasicDfpnSolver {
             const auto index = it.next_index;
             const Move move = node.children[index].move;
             node.record.best_move = move;
+            if (working) working->remember_played_move(move);
             PathEncoding next_path = path;
             next_path.push(move);
             const auto path_generation = paths.generation();
@@ -2504,7 +2613,7 @@ class BasicDfpnSolver {
     }
 
     // 本家の深さ別Node領域と同様、再帰から戻った子配列を次の局面で再利用する。
-    // 局面や探索結果は残さず、容量だけをsolverの寿命中保持する。
+    // 局面や探索結果は残さず、容量だけを保持する。
     template<typename Children>
     struct ChildBufferLease {
         Children& children;
@@ -2514,21 +2623,35 @@ class BasicDfpnSolver {
         ChildBufferLease(const ChildBufferLease&) = delete;
         ChildBufferLease& operator=(const ChildBufferLease&) = delete;
     };
-    std::vector<ChildBuffers> child_scratch_;
+    // 手数無制限の探索でも、到達した深さまでしか作業領域を用意しない。
+    // dequeなら末尾を拡張しても、再帰中の親が保持する参照は有効。
+    template<typename T>
+    static T& depth_slot(std::deque<T>& slots, int depth) {
+        ASSERT_LV3(depth >= 0);
+        const auto i = std::size_t(depth);
+        if (slots.size() <= i) slots.resize(i + 1);
+        return slots[i];
+    }
+    std::deque<ChildBuffers> child_scratch_;
     // 通常の王手生成用。本家順並べ替え用の領域とは独立して確保する。
-    std::vector<std::vector<Move>> attack_check_scratch_;
+    std::deque<std::vector<Move>> attack_check_scratch_;
     struct AttackMoveBuffers {
         std::vector<Move> checks, ordered;
         OslCheckGeneratedScratch ordering;
     };
-    std::vector<AttackMoveBuffers> attack_move_scratch_;
-    std::vector<std::vector<Move>> defense_escape_scratch_;
+    std::deque<AttackMoveBuffers> attack_move_scratch_;
+    std::deque<std::vector<Move>> defense_escape_scratch_;
     // 並べ替えは再帰呼び出し前に完了するため、探索器ごとに１領域を使い回す。
     OslEscapeOrderScratch defense_order_scratch_;
     // 部分応手の結果も再帰前にノードへ移されるので、容量を再利用できる。
     std::vector<Move> defense_order_result_scratch_;
     ConcurrentPositionRecordTable* shared_records_ = nullptr;
+    ChildSearchPolicy child_search_policy() const {
+        return short_search_.native_move_generation ? ChildSearchPolicy::native(worker_id_.value_or(0))
+                                                    : ChildSearchPolicy{};
+    }
     std::optional<unsigned> worker_id_;
+    std::uint64_t checked_restart_ = 0;
     PositionRestartSignals* restart_signals_ = nullptr;
     bool invalid_shared_move_ = false;
     TableLimits table_limits_;
