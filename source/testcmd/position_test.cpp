@@ -177,6 +177,10 @@ using namespace Attacks;
 
 namespace {
 #if defined(YANEURAOU_MATE_ENGINE)
+    // MSVCで入れ子のラムダが捕捉するstd::arrayの要素数が0と解釈されるのを避ける。
+    constexpr unsigned ParallelTestWorkers = 4;
+    template<typename T> using ParallelTestArray = std::array<T, ParallelTestWorkers>;
+
     template<typename T, typename = void> struct CanViewMoves : std::false_type {};
     template<typename T> struct CanViewMoves<T, std::void_t<decltype(Mate::GpsDfpn::DagMoveView::from_moves(std::declval<T>()))>> : std::true_type {};
     template<typename T, typename = void> struct CanViewChildren : std::false_type {};
@@ -612,18 +616,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             // 同一盤面への合法な４履歴を用意し、各候補の再検証だけを同時実行する。
             // 問題全体の並列探索や、候補が探索中に自動生成される経路の検査ではない。
             const auto concurrentRechecks = [&](std::uint64_t limit, bool expectMate, bool stoppedBefore = false) {
-                constexpr unsigned workers = 4;
+                constexpr unsigned workers = ParallelTestWorkers;
                 const char* sfen = "l2s5/2p6/slk1l+R3/2Npp4/L1+B3+r2/9/1pP6/7B1/9 b 2NP4g2sn12p 1";
                 BoundedArena arena(16 * 1024 * 1024);
                 ConcurrentHistoryRecordTable shared(arena, 10000, 16, 256, false);
                 bool ready = shared.configure_workers(workers) && shared.activate_parallel();
-                std::array<std::unique_ptr<Position>, workers> positions;
-                std::array<std::string, workers> originals;
-                std::array<std::unique_ptr<HistorySearchContext>, workers> contexts;
-                std::array<std::unique_ptr<StudyPathPresence>, workers> hints;
-                std::array<AttackNode, workers> nodes;
-                std::array<HistoryGpsStatus, workers> statuses{};
-                std::array<bool, workers> results{};
+                ParallelTestArray<std::unique_ptr<Position>> positions;
+                ParallelTestArray<std::string> originals;
+                ParallelTestArray<std::unique_ptr<HistorySearchContext>> contexts;
+                ParallelTestArray<std::unique_ptr<StudyPathPresence>> hints;
+                ParallelTestArray<AttackNode> nodes;
+                ParallelTestArray<HistoryGpsStatus> statuses{};
+                ParallelTestArray<bool> results{};
                 RecordTable records(BLACK);
                 PathTable paths(BLACK);
                 PathEncoding path(BLACK);
@@ -6015,11 +6019,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                     && reclaimed.dag_presence_used_bytes() <= 2048 && pos.sfen() == original);
 #if !defined(__EMSCRIPTEN__)
                         {
-                            constexpr unsigned workers = 4;
+                            constexpr unsigned workers = ParallelTestWorkers;
                             constexpr std::uint64_t nodeLimit = 100000;
                             BoundedArena parallelArena(16 * 1024 * 1024);
                             ConcurrentHistoryRecordTable parallelRecords(parallelArena, 30000, 8, 256, false);
-                            std::array<std::unique_ptr<Position>, workers> roots;
+                            ParallelTestArray<std::unique_ptr<Position>> roots;
                             bool ready = parallelRecords.configure_workers(workers) && parallelRecords.activate_parallel();
                             for (auto& root : roots) {
                                 root = std::make_unique<Position>();
@@ -6028,7 +6032,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             std::atomic<std::uint64_t> nodes{0};
                             std::atomic<unsigned> waiting{0};
                             std::atomic<bool> start{false};
-                            std::array<HistoryGpsResult, workers> results;
+                            ParallelTestArray<HistoryGpsResult> results;
                             std::vector<std::thread> threads;
                             if (ready) for (unsigned i = 0; i < workers; ++i) threads.emplace_back([&, i] {
                                 HistoryGpsSearch worker;
@@ -6335,11 +6339,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #if !defined(__EMSCRIPTEN__)
             for (bool twofold : {true, false}) for (unsigned workerCount : {1u, 4u}) {
                 // 実探索中に候補を生成・再検証する。候補を直接注入する試験とは別経路。
-                constexpr unsigned maxWorkers = 4;
                 constexpr std::uint64_t limit = 80000;
                 BoundedArena arena(64 * 1024 * 1024);
                 ConcurrentHistoryRecordTable records(arena, 100000, 31, 4096, false);
-                std::array<std::unique_ptr<Position>, maxWorkers> roots;
+                ParallelTestArray<std::unique_ptr<Position>> roots;
                 bool ready = records.configure_workers(workerCount) && records.activate_parallel();
                 for (auto& root : roots) {
                     root = std::make_unique<Position>();
@@ -6348,7 +6351,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 std::atomic<std::uint64_t> nodes{0}, attempts{0}, hits{0};
                 std::atomic<unsigned> waiting{0};
                 std::atomic<bool> start{false};
-                std::array<HistoryGpsResult, maxWorkers> results;
+                ParallelTestArray<HistoryGpsResult> results;
                 std::vector<std::thread> threads;
                 if (ready) for (unsigned i = 0; i < workerCount; ++i) threads.emplace_back([&, i] {
                     HistoryGpsSearch worker;
@@ -6387,18 +6390,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                 + std::to_string(workerCount) + " workers", ok);
             }
             {
-                constexpr unsigned workers = 4;
+                constexpr unsigned workers = ParallelTestWorkers;
                 constexpr std::uint64_t limit = 3000;
                 BoundedArena arena(16 * 1024 * 1024);
                 ConcurrentHistoryRecordTable records(arena, 10000, 16, 256, false);
-                std::array<std::unique_ptr<Position>, workers> roots;
+                ParallelTestArray<std::unique_ptr<Position>> roots;
                 bool ready = records.configure_workers(workers) && records.activate_parallel();
                 for (auto& root : roots) {
                     root = std::make_unique<Position>();
                     ready = root->copy_mate_history_from(pos, 0, 15) && ready;
                 }
                 std::atomic<std::uint64_t> nodes{0}, partialNodes{0};
-                std::array<HistoryGpsResult, workers> results;
+                ParallelTestArray<HistoryGpsResult> results;
                 std::vector<std::thread> threads;
                 if (ready) for (unsigned i = 0; i < workers; ++i) threads.emplace_back([&, i] {
                     HistoryGpsSearch worker;
@@ -6416,11 +6419,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 tester.test("GPS parallel partial study shares node budget and restores positions", ok);
             }
             {
-                constexpr unsigned workers = 4;
+                constexpr unsigned workers = ParallelTestWorkers;
                 constexpr std::uint64_t limit = 3000;
                 BoundedArena arena(16 * 1024 * 1024);
                 ConcurrentHistoryRecordTable records(arena, 10000, 16, 256, false);
-                std::array<std::unique_ptr<Position>, workers> roots;
+                ParallelTestArray<std::unique_ptr<Position>> roots;
                 bool ready = records.configure_workers(workers) && records.activate_parallel();
                 for (auto& root : roots) {
                     root = std::make_unique<Position>();
@@ -6429,7 +6432,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 std::atomic<std::uint64_t> nodes{0};
                 std::atomic<unsigned> bounded{0};
                 std::atomic<std::size_t> collected{0};
-                std::array<HistoryGpsResult, workers> results;
+                ParallelTestArray<HistoryGpsResult> results;
                 std::vector<std::thread> threads;
                 if (ready) for (unsigned i = 0; i < workers; ++i) threads.emplace_back([&, i] {
                     HistoryGpsSearch worker;
@@ -6451,18 +6454,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 tester.test("GPS parallel DAG presence collects bounded worker tables", ok);
             }
             {
-                constexpr unsigned workers = 4;
+                constexpr unsigned workers = ParallelTestWorkers;
                 constexpr std::uint64_t limit = 12000;
                 BoundedArena arena(16 * 1024 * 1024);
                 ConcurrentHistoryRecordTable records(arena, 20000, 16, 256, false);
-                std::array<std::unique_ptr<Position>, workers> roots;
+                ParallelTestArray<std::unique_ptr<Position>> roots;
                 bool ready = records.configure_workers(workers) && records.activate_parallel();
                 for (auto& root : roots) {
                     root = std::make_unique<Position>();
                     ready = root->copy_mate_history_from(pos, 0, 15) && ready;
                 }
                 std::atomic<std::uint64_t> nodes{0}, widenings{0};
-                std::array<HistoryGpsResult, workers> results;
+                ParallelTestArray<HistoryGpsResult> results;
                 std::vector<std::thread> threads;
                 if (ready) for (unsigned i = 0; i < workers; ++i) threads.emplace_back([&, i] {
                     HistoryGpsSearch worker;
@@ -11996,11 +11999,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 
             workerTable.clear();
             groupSignals.clear();
-            constexpr unsigned workerCount = 4;
+            constexpr unsigned workerCount = ParallelTestWorkers;
             using PositionWorker = BasicDfpnSolver<SharedPositionRecordView>;
-            std::array<std::unique_ptr<Position>, workerCount> positions;
-            std::array<std::unique_ptr<PositionWorker>, workerCount> solvers;
-            std::array<DfpnResult, workerCount> results;
+            ParallelTestArray<std::unique_ptr<Position>> positions;
+            ParallelTestArray<std::unique_ptr<PositionWorker>> solvers;
+            ParallelTestArray<DfpnResult> results;
             std::atomic<unsigned> allReady{0};
             std::vector<std::thread> threads;
             bool fourOk = true;
@@ -21948,16 +21951,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && pos.key() == deepNoMateKey && pos.sfen() == deepNoMateSfen);
         {
             // 同じ根を担当する複数ワーカーを探索途中で止め、全員の担当解除を調べる。
-            constexpr unsigned count = 4;
+            constexpr unsigned count = ParallelTestWorkers;
             BoundedArena arena(32 * 1024 * 1024);
             ConcurrentPositionRecordTable table(arena, true);
             PositionRestartSignals signals;
             using Worker = BasicDfpnSolver<SharedPositionRecordView>;
-            std::array<std::unique_ptr<Position>, count> positions;
-            std::array<std::unique_ptr<Worker>, count> workers;
-            std::array<DfpnResult, count> results;
-            std::array<std::atomic<std::uint64_t>, count> progress{};
-            std::array<std::atomic<bool>, count> done{};
+            ParallelTestArray<std::unique_ptr<Position>> positions;
+            ParallelTestArray<std::unique_ptr<Worker>> workers;
+            ParallelTestArray<DfpnResult> results;
+            ParallelTestArray<std::atomic<std::uint64_t>> progress{};
+            ParallelTestArray<std::atomic<bool>> done{};
             std::atomic<unsigned> ready{0};
             std::atomic<bool> stop{false};
             std::vector<std::thread> threads;

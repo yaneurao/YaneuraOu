@@ -422,7 +422,7 @@ namespace {
 		// →　デフォルト1024にしておかないと置換表あふれるな。
 		string ttSize = (is >> token) ? token : "1024";
 		size_t positionLimit = std::size(TestMateEngineSfen);
-		TimePoint mateTime = 100000;
+		int mateTime = 100000;
 		while (is >> token) {
 			if (token == "num") is >> positionLimit;
 			else if (token == "mate_ms") is >> mateTime;

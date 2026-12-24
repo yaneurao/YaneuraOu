@@ -297,12 +297,16 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
                       : nullptr;
     // OSL_DFPN_SMPの非TBB版は、１ワーカーでも局面表を256区画にする。
     // 単独探索では区画ロックは不要なのでparallelだけ無効にする。
-    ConcurrentPositionRecordTable records = reusable_shards
-      ? ConcurrentPositionRecordTable(arena, count > 1, *reusable_shards)
-      : ConcurrentPositionRecordTable(arena, count > 1);
+    // MSVCでは条件演算子で非コピー可能な表を初期化するとC2280になる。
+    // どちらのコンストラクタでも同じ領域に直接構築する。
+    std::optional<ConcurrentPositionRecordTable> records;
+    if (reusable_shards)
+        records.emplace(arena, count > 1, *reusable_shards);
+    else
+        records.emplace(arena, count > 1);
     const PathCollectionConfig paths{std::max<std::size_t>(1, plan->path_record_bytes / 512), 64};
     const RecordCollectionConfig positions{std::max<std::size_t>(1, plan->position_record_bytes / 512), 64, 10};
-    auto result = run_position_parallel(root, records, count, executor, node_limit, depth_limit, proof_tree_node_limit,
+    auto result = run_position_parallel(root, *records, count, executor, node_limit, depth_limit, proof_tree_node_limit,
                                         external_stop, paths, positions, *plan, short_search, total_arena_bytes,
                                         progress, from_root, path, twin, reusable_positions, storage != nullptr,
                                         std::move(previous));
