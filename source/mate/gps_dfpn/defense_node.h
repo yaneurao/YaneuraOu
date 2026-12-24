@@ -161,10 +161,10 @@ class DefenseChildren {
         storage.moves[i] = move;
         assert(storage.live_records == i);
         ::new (static_cast<void*>(&storage.records[i])) Record(std::move(state.record));
-        ++storage.live_records;
+        storage.live_records = i + 1;
         storage.paths[i] = state.path;
         storage.payloads[i] = {false, skipped, history_blocked, state.working};
-        ++size_;
+        size_ = i + 1;
     }
    private:
     void append_overflow(Move move, DefenseChild&& state, bool skipped, bool history_blocked) {
