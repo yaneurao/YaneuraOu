@@ -495,6 +495,16 @@ class ConcurrentPositionRecordTable {
         constexpr std::uint64_t BatchBytes = 64ULL << 20;
         const auto batch = parallel_ ? std::clamp<std::size_t>(BatchBytes * count / arena_.capacity(), 1, count)
                                      : count;
+        // 大きな並列表では、持駒違いの記録が多いと件数だけが先に閾値に達する。
+        // 使用量が半分未満なら通常GCを1区画群分延期する。確保失敗時は必ず回収する。
+        if (!force && parallel_ && count_ == LargeShardCount) {
+            std::lock_guard<std::mutex> guard(arena_mutex_);
+            if (arena_.used() < arena_.capacity() / 2) {
+                next_gc_.store(size() + std::max<std::size_t>(1, trigger / 4 / count * batch),
+                               std::memory_order_relaxed);
+                return 0;
+            }
+        }
         const auto cutoff = force ? std::max(threshold, pressure_threshold_) : threshold;
         // 通常GCが間に入っても強制GCの一巡判定がずれないようにする。
         auto& cursor = force ? pressure_cursor_ : cursor_;
