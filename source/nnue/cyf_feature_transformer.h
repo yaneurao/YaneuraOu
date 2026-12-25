@@ -138,7 +138,7 @@ class FeatureTransformer {
         // Threat/EK also need their historical edges and king-point rows;
         // retain the existing complete-state path until those are available.
         if constexpr (ThreatRows == 0 && EkRows == 0) {
-            if (refresh) update(pos, st, nullptr, cache.kings.get());
+            if (refresh) update(pos, st, {}, cache.kings.get());
             else if (!st->computed_accumulation)
                 for (Color c : {BLACK, WHITE})
                     if (!st->computed_view[c]) {
@@ -151,7 +151,7 @@ class FeatureTransformer {
         }
 #endif
         if (refresh || !st->computed_accumulation)
-            update(pos, st, refresh ? nullptr : computed_ancestor(st), cache.kings.get());
+            update(pos, st, refresh ? Ancestor{} : computed_ancestor(st), cache.kings.get());
     }
     bool update_accumulator_if_possible(const Position& pos, AccumulatorState* st,
                                         AccumulatorCaches& cache) const {
@@ -167,7 +167,7 @@ class FeatureTransformer {
                 }
             // As in the existing path, a calculated ancestor permits a
             // refresh for a perspective whose king moved.
-            if (needsRefresh && !computed_ancestor(st)) return false;
+            if (needsRefresh && !computed_ancestor(st).base) return false;
             for (Color c : {BLACK, WHITE})
                 if (!st->computed_view[c]) {
                     if (base[c]) forward_piece_view(pos, st, base[c], c);
@@ -177,14 +177,14 @@ class FeatureTransformer {
         }
 #endif
         if (!st->computed_accumulation) {
-            const auto* base = computed_ancestor(st);
-            if (!base) return false;
-            update(pos, st, base, cache.kings.get());
+            const auto ancestor = computed_ancestor(st);
+            if (!ancestor.base) return false;
+            update(pos, st, ancestor, cache.kings.get());
         }
         return true;
     }
     void refresh_accumulator_for_test(const Position& pos, AccumulatorState* st) const {
-        update(pos, st, nullptr, nullptr);
+        update(pos, st, {}, nullptr);
     }
     void transform(const Position& pos, TransformedFeatureType* out, bool refresh,
                    AccumulatorState* st, AccumulatorCaches& cache) const {
@@ -383,12 +383,24 @@ class FeatureTransformer {
              + 5 * (hand_count(h, BISHOP) + hand_count(h, ROOK));
     }
 
-    static const AccumulatorState* computed_ancestor(const AccumulatorState* st) {
-        for (int i = 0; i < 4; ++i) {
+    struct Ancestor {
+        const AccumulatorState* base = nullptr;
+        bool kingMoved[COLOR_NB]{};
+    };
+
+    // 探索済みの累積値を探すときに、玉移動で再計算が必要な側も記録する。
+    static Ancestor computed_ancestor(const AccumulatorState* st) {
+        Ancestor result;
+        for (int i = 0; i < 4 && st->previous; ++i) {
+            const auto& d = st->dirtyPiece;
+            if (d.king_moved()) result.kingMoved[color_of(d.pc)] = true;
             st = st->previous;
-            if (!st || st->computed_accumulation) return st;
+            if (st->computed_accumulation) {
+                result.base = st;
+                break;
+            }
         }
-        return nullptr;
+        return result;
     }
 
     // Remaining sources keep their square and class. A changed edge must touch
@@ -930,15 +942,11 @@ class FeatureTransformer {
                           });
     }
 
-    void update(const Position& pos, AccumulatorState* st, const AccumulatorState* base,
+    void update(const Position& pos, AccumulatorState* st, Ancestor ancestor,
                 AccumulatorCaches::KingEntries* kings) const {
         const Context ctx[] = {context(pos, BLACK), context(pos, WHITE)};
-        bool reuse[2] = {bool(base), bool(base)};
-        if (base)
-            for (auto frame = static_cast<const AccumulatorState*>(st); frame != base; frame = frame->previous) {
-                const auto& d = frame->dirtyPiece;
-                if (d.king_moved()) reuse[color_of(d.pc)] = false;
-            }
+        const auto* base = ancestor.base;
+        const bool reuse[2] = {base && !ancestor.kingMoved[BLACK], base && !ancestor.kingMoved[WHITE]};
         const i16* initial[2]{};
         AccumulatorCaches::KingEntry* entry[2]{};
         RowSet adds[2], removes[2];
