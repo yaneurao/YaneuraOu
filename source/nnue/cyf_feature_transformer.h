@@ -244,25 +244,35 @@ class FeatureTransformer {
 
 #if defined(NNUE_SFNN2) && (defined(USE_AVX512) || defined(USE_AVX2))
     // Record nonzero four-byte groups while their transformed values are in registers.
+    // compute_score supplies a cache-line-aligned output buffer for the SIMD stores.
     template<usize Width>
     void transform(const Position& pos, TransformedFeatureType* out, bool refresh,
                    AccumulatorState* st, AccumulatorCaches& cache, NNZInfo<Width>& nnz) const {
         ensure_accumulator(pos, refresh, st, cache);
-        int outputOffset = 0;
-        for (Color view : {pos.side_to_move(), ~pos.side_to_move()}) {
-            const auto* a = st->accumulation[view][0];
-            auto cursor = nnz.make_cursor(outputOffset != 0);
-            constexpr int OutputChunkSize = sizeof(SIMD::vec_t);
-            for (int j = 0; j < HalfDimensions / 2; j += 2 * OutputChunkSize) {
-                SIMD::vec_t packed[2];
-                UNROLLED_FOR (int k = 0; k < 2; ++k) {
-                    const int offset = j + k * OutputChunkSize;
-                    packed[k] = sfnn2_transform(a + offset, a + HalfDimensions / 2 + offset);
-                    std::memcpy(out + outputOffset + offset, &packed[k], OutputChunkSize);
-                }
-                cursor.record2(packed[0], packed[1]);
+        const Color perspectives[2] = {pos.side_to_move(), ~pos.side_to_move()};
+        for (IndexType p = 0; p < 2; ++p)
+            transform_perspective(st->accumulation[perspectives[p]][0], out, p, nnz);
+    }
+
+   private:
+    template<usize Width>
+    static void transform_perspective(const i16* accumulation, TransformedFeatureType* output,
+                                      IndexType perspective, NNZInfo<Width>& nnz) {
+        using SIMD::vec_t;
+        constexpr IndexType OutputChunkSize = sizeof(vec_t);
+        static_assert(Width == HalfDimensions && HalfDimensions % (4 * OutputChunkSize) == 0);
+        constexpr IndexType NumOutputChunks = HalfDimensions / 2 / OutputChunkSize;
+        auto cursor = nnz.make_cursor(perspective);
+        const auto* in0 = accumulation;
+        const auto* in1 = accumulation + HalfDimensions / 2;
+        auto* out = reinterpret_cast<vec_t*>(output + (HalfDimensions / 2) * perspective);
+        for (IndexType j = 0; j < NumOutputChunks; j += 2) {
+            vec_t packed[2];
+            UNROLLED_FOR (IndexType k = 0; k < 2; ++k) {
+                const IndexType i = (j + k) * OutputChunkSize;
+                packed[k] = out[j + k] = sfnn2_transform(in0 + i, in1 + i);
             }
-            outputOffset += HalfDimensions / 2;
+            cursor.record2(packed[0], packed[1]);
         }
     }
 #endif
