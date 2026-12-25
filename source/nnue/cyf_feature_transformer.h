@@ -888,10 +888,15 @@ class FeatureTransformer {
     void from_king_entry(const Position& pos, const Context& ctx, const AccumulatorCaches::KingEntry& e,
                          Bitboard dirty, RowSet& added, RowSet& removed) const {
         int change = pos.pieces().popcount() - e.occupied.popcount();
-        for (auto squares = dirty; squares;) {
+        // Stockfish の append_changed_psq_indices と同様に、変更升を
+        // 更新前後の占有升で絞り、空き升に対する駒の有無の判定を省く。
+        for (auto squares = dirty & e.occupied; squares;) {
             const auto sq = squares.pop_lsb();
-            if (auto pc = e.board[sq]) record(removed, ctx.board(pc, sq));
-            if (auto pc = pos.piece_on(sq)) record(added, ctx.board(pc, sq));
+            record(removed, ctx.board(e.board[sq], sq));
+        }
+        for (auto squares = dirty & pos.pieces(); squares;) {
+            const auto sq = squares.pop_lsb();
+            record(added, ctx.board(pos.piece_on(sq), sq));
         }
         for (Color c : {BLACK, WHITE}) {
             const Hand hand = pos.hand_of(c);
