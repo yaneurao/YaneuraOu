@@ -932,40 +932,61 @@ class FeatureTransformer {
         int ekBucket[2]{};
         if constexpr (EkRows)
             for (Color c : {BLACK, WHITE}) ekBucket[c] = std::min(7, points(pos, c) / 4);
-        for (Color c : {BLACK, WHITE}) {
-            Bitboard dirty(0);
-            bool hit = false;
-            if (kings && !reuse[c])
-                entry[c] = select_entry(pos, (*kings)[c][pos.square<KING>(c)], dirty, hit);
-            if (reuse[c]) {
-                initial[c] = base->accumulation[c][0];
-                // 直前に移動した駒を同じ升で取り返すとき、中間局面の駒配置は
-                // 加算と減算が相殺する。手駒・成り・Threatの差分は別に反映する。
-                bool skipTo = false;
-                for (auto frame = static_cast<const AccumulatorState*>(st); frame != base; frame = frame->previous) {
-                    const auto& d = frame->dirtyPiece;
-                    if (!d.count()) continue;
-                    const auto& x = ctx[c];
-                    const auto mover = color_of(d.pc);
-                    record(removes[c], d.from == SQ_NONE ? x.hand(mover, raw_type_of(d.pc), d.handSlot)
-                                                       : x.board(d.pc, d.from));
-                    if (!skipTo) record(adds[c], x.board(d.after, d.to));
-                    skipTo = false;
-                    if (d.captured) {
+        Piece original[SQ_NB];
+        Bitboard dirty(0), occ = pos.pieces();
+        // Stockfish の forward_update_incremental_both と同様に、先後で共通の
+        // 手順を一度だけたどる。玉が動いた側は下でキャッシュから更新する。
+        if (base && (reuse[BLACK] || reuse[WHITE])) {
+            bool skipTo = false;
+            for (auto frame = static_cast<const AccumulatorState*>(st); frame != base; frame = frame->previous) {
+                const auto& d = frame->dirtyPiece;
+                if (!d.count()) continue;
+                // 複数手をまとめる場合、同じ走査でThreat用の変更前の盤面も復元する。
+                if constexpr (ThreatRows) {
+                    if (base != st->previous) {
+                        original[d.to] = d.captured;
+                        dirty |= Bitboard(d.to);
+                        if (!d.captured) occ ^= Bitboard(d.to);
+                        if (d.from != SQ_NONE) {
+                            original[d.from] = d.pc;
+                            dirty |= Bitboard(d.from);
+                            occ |= Bitboard(d.from);
+                        }
+                    }
+                }
+                // 直前に移動した駒を取り返す場合は中間局面の加減算を相殺する。
+                bool skipCapture = false;
 #if defined(USE_AVX512)
-                        // 1536/512のAVX2では分岐の追加でNPSが低下した。
-                        if constexpr (CanPackThreat)
-                            skipTo = frame->previous != base && frame->previous->dirtyPiece.to == d.to;
+                if constexpr (CanPackThreat)
+                    skipCapture = d.captured && frame->previous != base && frame->previous->dirtyPiece.to == d.to;
 #endif
-                        if (!skipTo) record(removes[c], x.board(d.captured, d.to));
+                const auto mover = color_of(d.pc);
+                for (Color c : {BLACK, WHITE}) {
+                    if (!reuse[c]) continue;
+                    const auto& x = ctx[c];
+                    record(removes[c], d.from == SQ_NONE ? x.hand(mover, raw_type_of(d.pc), d.handSlot)
+                                                         : x.board(d.pc, d.from));
+                    if (!skipTo) record(adds[c], x.board(d.after, d.to));
+                    if (d.captured) {
+                        if (!skipCapture) record(removes[c], x.board(d.captured, d.to));
                         record(adds[c], x.hand(mover, raw_type_of(d.captured), d.handSlot));
                     }
                 }
+                skipTo = skipCapture;
+            }
+        }
+        for (Color c : {BLACK, WHITE}) {
+            Bitboard cacheDirty(0);
+            bool hit = false;
+            if (kings && !reuse[c])
+                entry[c] = select_entry(pos, (*kings)[c][pos.square<KING>(c)], cacheDirty, hit);
+            if (reuse[c]) {
+                initial[c] = base->accumulation[c][0];
             } else if (hit) {
-                exact[c] = !dirty && entry[c]->hands[BLACK] == pos.hand_of(BLACK)
+                exact[c] = !cacheDirty && entry[c]->hands[BLACK] == pos.hand_of(BLACK)
                                    && entry[c]->hands[WHITE] == pos.hand_of(WHITE);
                 if (!exact[c])
-                    from_king_entry(pos, ctx[c], *entry[c], dirty, adds[c], removes[c]);
+                    from_king_entry(pos, ctx[c], *entry[c], cacheDirty, adds[c], removes[c]);
                 initial[c] = entry[c]->sum;
             } else {
                 Features::IndexList pieces;
@@ -1015,7 +1036,7 @@ class FeatureTransformer {
                 if (base == st->previous) {
                     const auto& d = st->dirtyPiece;
                     if (d.count()) {
-                        Bitboard dirty(d.to), occ = pos.pieces();
+                        dirty = Bitboard(d.to);
                         if (!d.captured) occ ^= Bitboard(d.to);
                         if (d.from != SQ_NONE) {
                             dirty |= Bitboard(d.from);
@@ -1026,21 +1047,6 @@ class FeatureTransformer {
                         }, emit);
                     }
                 } else {
-                    // Restore only the squares touched since the last evaluated ancestor.
-                    Piece original[SQ_NB];
-                    Bitboard dirty(0), occ = pos.pieces();
-                    for (auto frame = static_cast<const AccumulatorState*>(st); frame != base; frame = frame->previous) {
-                        const auto& d = frame->dirtyPiece;
-                        if (!d.count()) continue;
-                        original[d.to] = d.captured;
-                        dirty |= Bitboard(d.to);
-                        if (!d.captured) occ ^= Bitboard(d.to);
-                        if (d.from != SQ_NONE) {
-                            original[d.from] = d.pc;
-                            dirty |= Bitboard(d.from);
-                            occ |= Bitboard(d.from);
-                        }
-                    }
                     changed_edges(pos, dirty, occ, [&](Square sq) {
                         return dirty.test(sq) ? original[sq] : pos.piece_on(sq);
                     }, emit);
