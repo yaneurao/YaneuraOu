@@ -109,6 +109,21 @@ void check_forward(std::mt19937& rng, int trials) {
                 w2.fill(trial == 7 ? 127 : -127);
                 b2.fill(trial == 7 ? INT32_MAX - margin : INT32_MIN + margin);
             }
+            if (trial == 9 || trial == 10) {
+                constexpr i32 margin = Width * 127 * 127;
+                x.fill(127);
+                w1.fill(trial == 9 ? 127 : -127);
+                b1.fill(trial == 9 ? INT32_MAX - margin : INT32_MIN + margin);
+            }
+            // Intermediate sums may wrap when starting with a large bias.
+            // Opposite halves cancel, so only the final sum matters.
+            if (trial == 11 || trial == 12) {
+                x.fill(127);
+                const int sign = trial == 11 ? 1 : -1;
+                b1.fill(sign * INT32_MAX);
+                for (int j = 0; j < H1 * Width; ++j)
+                    w1[j] = sign * (j % Width < Width / 2 ? 127 : -127);
+            }
             // All output inputs saturate at 127. Exercise both signs of the
             // largest packed dot product and a bias near the opposite limit.
             if (trial == 5 || trial == 6) {
@@ -244,7 +259,13 @@ void trigger_overflow(int mode) {
     std::array<u8, W> input{};
     input[0] = 127;
     const bool negative = mode % 2 != 0;
-    if (mode >= 4) {
+    if (mode >= 6) {
+        // Exercise the high half of the first layer, one beyond each i32 limit.
+        constexpr i32 margin = W * 127 * 127;
+        input.fill(127);
+        b1.back() = negative ? INT32_MIN + margin - 1 : INT32_MAX - margin + 1;
+        w1.fill(negative ? -127 : 127);
+    } else if (mode >= 4) {
         // Only the last bias is one unit outside the safe range. Saturate all
         // first-layer activations so the last lane really overflows by one.
         constexpr i32 margin = 2 * H1 * 127 * 127;

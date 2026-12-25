@@ -108,7 +108,7 @@ class Sfnn2Test(unittest.TestCase):
                             str(Path(__file__).resolve().parent / 'sfnn2_forward_test.cpp'),
                             '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
-            for mode in range(6):
+            for mode in range(8):
                 result = subprocess.run([str(binary), str(mode)], stdout=subprocess.PIPE,
                                         stderr=subprocess.PIPE,
                                         preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, 0)))
@@ -129,7 +129,7 @@ class Sfnn2Test(unittest.TestCase):
                             str(Path(__file__).resolve().parent / 'sfnn2_forward_test.cpp'),
                             '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
-            for mode in range(6):
+            for mode in range(8):
                 result = subprocess.run([str(binary), str(mode)], stdout=subprocess.PIPE,
                                         stderr=subprocess.PIPE,
                                         preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, 0)))
@@ -160,7 +160,7 @@ class Sfnn2Test(unittest.TestCase):
                                     str(Path(__file__).resolve().parent / 'sfnn2_forward_test.cpp'),
                                     '-o', str(binary)], check=True)
                     subprocess.run([str(binary)], check=True)
-                    for mode in range(6):
+                    for mode in range(8):
                         result = subprocess.run([str(binary), str(mode)], stdout=subprocess.PIPE,
                                                 stderr=subprocess.PIPE,
                                                 preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, 0)))

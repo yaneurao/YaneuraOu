@@ -103,17 +103,14 @@ struct Sfnn2Network {
         // writes restore canonical order; generic paths retain row-major weights.
         if constexpr (SupportsNnz)
             if (valid) {
+#if !defined(USE_AVX512)
+                safeFirstBias = biases_fit_avx2(b1, InputDims);
+#endif
                 for (IndexType i = 0; i < Hidden1Dims * InputDims; ++i)
                     packedW1[packed_first_weight_index(i)] = firstWeights[i];
                 if constexpr (SupportsPackedLater) {
 #if defined(USE_AVX2) && !defined(USE_AVX512)
-                    // Every activation is in [0,127], and -128 weights are rejected.
-                    // Bound every partial sum so we can start with the bias as in Stockfish.
-                    safeSecondBias = std::all_of(b2.begin(), b2.end(), [](i32 bias) {
-                        constexpr i32 margin = Hidden1Dims * 2 * 127 * 127;
-                        return bias >= std::numeric_limits<i32>::min() + margin
-                            && bias <= std::numeric_limits<i32>::max() - margin;
-                    });
+                    safeSecondBias = biases_fit_avx2(b2, Hidden1Dims * 2);
 #endif
                     for (IndexType block = 0; block < Hidden1Dims * 2 / AffineChunkSize; ++block)
                         for (IndexType row = 0; row < Hidden2Dims; ++row)
@@ -307,6 +304,17 @@ struct Sfnn2Network {
 #endif
 
 #if defined(USE_AVX2) && !defined(USE_AVX512)
+    // Activations are in [0,127] and -128 weights are rejected. Bound every
+    // partial sum so we can start with the bias as in Stockfish.
+    template<usize N>
+    static bool biases_fit_avx2(const std::array<i32, N>& biases, i32 inputs) {
+        const i32 margin = inputs * 127 * 127;
+        return std::all_of(biases.begin(), biases.end(), [margin](i32 bias) {
+            return bias >= std::numeric_limits<i32>::min() + margin
+                && bias <= std::numeric_limits<i32>::max() - margin;
+        });
+    }
+
     // Undo the 128-bit lane order when packing subsequent layer weights.
     static constexpr IndexType canonical_first_avx2(IndexType i) {
         constexpr IndexType order[4] = {0, 2, 1, 3};
@@ -395,7 +403,9 @@ struct Sfnn2Network {
 
     void propagate_first_avx2(const u8* input, i32* output, const NNZInfo<NnzDimensions>* nnz) const {
         const auto zero = _mm256_setzero_si256();
-        auto lo = zero, hi = zero;
+        const auto biasLo = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b1.data()));
+        const auto biasHi = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b1.data() + 8));
+        auto lo = biasLo, hi = biasHi;
 #if defined(USE_AVXVNNI)
         // Like Stockfish, split VNNI dot products into two dependency chains.
         auto lo2 = zero, hi2 = zero;
@@ -446,8 +456,15 @@ struct Sfnn2Network {
         lo = _mm256_add_epi32(lo, lo2);
         hi = _mm256_add_epi32(hi, hi2);
 #endif
-        checked_add_store_avx2(lo, b1.data(), output);
-        checked_add_store_avx2(hi, b1.data() + 8, output + 8);
+        if (safeFirstBias) {
+            store_layer_avx2(output, lo);
+            store_layer_avx2(output + 8, hi);
+        } else {
+            // SIMD addition wraps modulo 2^32. Subtract the bias to recover the
+            // exact dot product before checking the final addition.
+            checked_add_store_avx2(_mm256_sub_epi32(lo, biasLo), b1.data(), output);
+            checked_add_store_avx2(_mm256_sub_epi32(hi, biasHi), b1.data() + 8, output + 8);
+        }
     }
 #endif
 #if defined(USE_AVX512)
@@ -667,6 +684,7 @@ struct Sfnn2Network {
     std::array<i8, SupportsNnz ? 0 : usize(Hidden1Dims) * InputDims> w1{};
 #if defined(USE_AVX512) || defined(USE_AVX2)
 #if !defined(USE_AVX512)
+    bool safeFirstBias = false;
     bool safeSecondBias = false;
 #endif
     // Align the packed rows as in Stockfish. The unused std::array<i8, 0>
