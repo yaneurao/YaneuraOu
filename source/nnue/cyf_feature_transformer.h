@@ -664,15 +664,26 @@ class FeatureTransformer {
     }
 
     // FTの各半分は先頭256列だけにThreatが加わる。残る512列は駒配置とEKのみ。
-    template<int Width, bool WithThreat, int count = Regs>
+    template<int Width, bool WithThreat, int count = Regs, int RowsChanged = 0>
     static void accumulate_span(i16* dst, const i16* base, const RowSet& added,
                                 const RowSet& removed, unsigned start, unsigned threatStart) {
         static_assert(Width % (count * Lanes) == 0);
         for (unsigned j = 0; j < Width; j += count * Lanes) {
             TileVec tile[count];
             for (unsigned r = 0; r < count; ++r) tile[r] = load(base + start + j + r * Lanes);
-            apply<false>(tile, start + j, removed.piece);
-            apply<true>(tile, start + j, added.piece);
+            // As in Stockfish, keep the piece count fixed across tiles.
+            // Threat rows and larger piece deltas still use the variable-count path.
+            if constexpr (RowsChanged) {
+                for (unsigned i = 0; i < RowsChanged; ++i) {
+                    const auto* sub = removed.piece.data[i] + start + j;
+                    const auto* add = added.piece.data[i] + start + j;
+                    for (unsigned r = 0; r < count; ++r)
+                        tile[r] = plus(minus(tile[r], load(sub + r * Lanes)), load(add + r * Lanes));
+                }
+            } else {
+                apply<false>(tile, start + j, removed.piece);
+                apply<true>(tile, start + j, added.piece);
+            }
             if constexpr (WithThreat) {
                 apply<false>(tile, threatStart + j, removed.extra);
                 apply<true>(tile, threatStart + j, added.extra);
@@ -713,7 +724,7 @@ class FeatureTransformer {
         for (unsigned side = 0; side < 2; ++side) {
             const unsigned start = side * HalfDimensions / 2;
 #if !defined(USE_AVX512) || !defined(NNUE_SFNN2)
-            accumulate_span<width, true, count>(dst, base, added, removed, start, side * width);
+            accumulate_span<width, true, count, RowsChanged>(dst, base, added, removed, start, side * width);
 #endif
             const unsigned offset = start + width;
 #if (defined(USE_AVX512) || defined(USE_AVX2)) && defined(NNUE_SFNN2)
