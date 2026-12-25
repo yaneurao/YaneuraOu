@@ -254,12 +254,13 @@ class FeatureTransformer {
             auto cursor = nnz.make_cursor(outputOffset != 0);
             constexpr int OutputChunkSize = sizeof(SIMD::vec_t);
             for (int j = 0; j < HalfDimensions / 2; j += 2 * OutputChunkSize) {
-                const auto values0 = sfnn2_transform(a + j, a + HalfDimensions / 2 + j);
-                const auto values1 = sfnn2_transform(a + j + OutputChunkSize,
-                                                      a + HalfDimensions / 2 + j + OutputChunkSize);
-                std::memcpy(out + outputOffset + j, &values0, OutputChunkSize);
-                std::memcpy(out + outputOffset + j + OutputChunkSize, &values1, OutputChunkSize);
-                cursor.record2(values0, values1);
+                SIMD::vec_t packed[2];
+                UNROLLED_FOR (int k = 0; k < 2; ++k) {
+                    const int offset = j + k * OutputChunkSize;
+                    packed[k] = sfnn2_transform(a + offset, a + HalfDimensions / 2 + offset);
+                    std::memcpy(out + outputOffset + offset, &packed[k], OutputChunkSize);
+                }
+                cursor.record2(packed[0], packed[1]);
             }
             outputOffset += HalfDimensions / 2;
         }
