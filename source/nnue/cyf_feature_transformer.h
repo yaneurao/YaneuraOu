@@ -284,8 +284,8 @@ class FeatureTransformer {
     }
 
     struct ThreatTable {
-        // Precompute perspective and promoted-minor folding using native piece IDs.
-        unsigned base[COLOR_NB][PIECE_NB][PIECE_NB];
+        // Fold promoted minors using native piece IDs.
+        unsigned base[PIECE_NB][PIECE_NB];
         u16 offset[2][9][SQ_NB][SQ_NB]{};
         Bitboard steps[PIECE_NB][SQ_NB]{};
 #if defined(NNUE_CYF_SYMDEDUP)
@@ -321,7 +321,7 @@ class FeatureTransformer {
                 }
 #endif
             unsigned bases[2][9][2][9];
-            unsigned row = PieceRows;
+            unsigned row = 0;
             for (int side = 0; side < 2; ++side)
                 for (int ac = 0; ac < 9; ++ac) {
                     unsigned count = 0;
@@ -338,12 +338,11 @@ class FeatureTransformer {
                             row += count;
                         }
                 }
-            assert(row == PieceRows + 216720);
-            for (Color view : {BLACK, WHITE})
-                for (int a = 0; a < PIECE_NB; ++a)
-                    for (int t = 0; t < PIECE_NB; ++t)
-                        base[view][a][t] = bases[color_of(Piece(a)) != view][piece_class(Piece(a))]
-                                                [color_of(Piece(t)) != view][piece_class(Piece(t))];
+            assert(row == 216720);
+            for (int a = 0; a < PIECE_NB; ++a)
+                for (int t = 0; t < PIECE_NB; ++t)
+                    base[a][t] = bases[color_of(Piece(a))][piece_class(Piece(a))]
+                                      [color_of(Piece(t))][piece_class(Piece(t))];
         }
     };
 
@@ -367,7 +366,9 @@ class FeatureTransformer {
 
     static unsigned edge(const Context& ctx, Piece pc, Square from, Piece target, Square to) {
         const auto& table = threat_table();
-        return table.base[ctx.perspective][pc][target]
+        // Stockfish FullThreats::make_index と同様に後手視点では駒の色を反転する。
+        const unsigned swap = unsigned(PIECE_WHITE) * unsigned(ctx.perspective);
+        return table.base[pc ^ swap][target ^ swap]
              + table.offset[color_of(pc) != ctx.perspective][piece_class(pc)][ctx.squares[from]][ctx.squares[to]];
     }
 
@@ -482,7 +483,16 @@ class FeatureTransformer {
         if (table.reverse[from][to] & table.exclude[pc][target][ctx.squares[from] < ctx.squares[to]])
             return;
 #endif
-        record(set, edge(ctx, pc, from, target, to));
+        // Stockfish FullThreats と同様に、Threat の行番号は専用の重み配列の
+        // 先頭から数える。駒配置や入玉特徴との振り分けは不要。
+        const auto row = edge(ctx, pc, from, target, to);
+        if constexpr (CanPackThreat) {
+            if (packedThreat) {
+                set.extra.push(extraWeights.data() + usize(row) * PackedWidth, PackedWidth);
+                return;
+            }
+        }
+        set.extra.push(extraWeights.data() + usize(row) * HalfDimensions);
     }
 
     void record(RowSet& set, unsigned row) const {
@@ -492,11 +502,9 @@ class FeatureTransformer {
 #if defined(NNUE_SFNN2) && defined(NNUE_CYF_THREATFULL)
             if constexpr (CanPackThreat) {
                 if (packedThreat) {
-                    if (row < ThreatRows)
-                        set.extra.push(extraWeights.data() + usize(row) * PackedWidth, PackedWidth);
-                    else
-                        set.piece.push(extraWeights.data() + usize(ThreatRows) * PackedWidth
-                                       + usize(row - ThreatRows) * HalfDimensions);
+                    ASSERT_LV3(row >= ThreatRows);
+                    set.piece.push(extraWeights.data() + usize(ThreatRows) * PackedWidth
+                                   + usize(row - ThreatRows) * HalfDimensions);
                     return;
                 }
             }
