@@ -630,25 +630,30 @@ struct Sfnn2Network {
             _mm_storeu_si128(reinterpret_cast<__m128i*>(output + i), _mm256_cvtsepi16_epi8(square));
             _mm_storeu_si128(reinterpret_cast<__m128i*>(output + count + i), _mm256_cvtsepi16_epi8(linear));
         }
-#elif defined(USE_AVXVNNI)
+#elif defined(USE_AVX2)
         // On c8a, enabling this for plain AVX2 reduced bench 1024 1 from
         // 1,194,354 to 1,187,471 NPS (five alternating pairs after warmup;
-        // GCC 15.2, 4sb 1024-16-32, 2026-12-08). Keep its scalar path.
-        // 通常AVX2に適用するとc8aで平均約0.58%遅く、スカラー経路を維持。
-        // The pack order is permuted in 128-bit lanes; restore canonical order.
-        const auto zero = _mm256_setzero_si256();
-        for (; i + 16 <= count; i += 16) {
-            const auto v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + i));
-            const auto v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + i + 8));
-            const auto words = _mm256_packs_epi32(v0, v1);
-            const auto square = _mm256_srli_epi16(_mm256_mulhi_epi16(words, words), 2 * Shift + 7 - 16);
-            const auto linear = _mm256_srli_epi16(_mm256_max_epi16(words, zero), Shift);
-            const auto pack = [](__m256i v) {
-                const auto bytes = _mm_packs_epi16(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
-                return _mm_shuffle_epi32(bytes, 0xd8);
-            };
-            _mm_storeu_si128(reinterpret_cast<__m128i*>(output + i), pack(square));
-            _mm_storeu_si128(reinterpret_cast<__m128i*>(output + count + i), pack(linear));
+        // GCC 15.2, 4sb 1024-16-32, 2026-12-08). Keep scalar activation for 1024 inputs.
+        // 通常AVX2では1024入力で約0.58%低下。1536-16-64では約0.65%向上した。
+#if !defined(USE_AVXVNNI)
+        if constexpr (InputDims == 1536 && SupportsPackedLater)
+#endif
+        {
+            // The pack order is permuted in 128-bit lanes; restore canonical order.
+            const auto zero = _mm256_setzero_si256();
+            for (; i + 16 <= count; i += 16) {
+                const auto v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + i));
+                const auto v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + i + 8));
+                const auto words = _mm256_packs_epi32(v0, v1);
+                const auto square = _mm256_srli_epi16(_mm256_mulhi_epi16(words, words), 2 * Shift + 7 - 16);
+                const auto linear = _mm256_srli_epi16(_mm256_max_epi16(words, zero), Shift);
+                const auto pack = [](__m256i v) {
+                    const auto bytes = _mm_packs_epi16(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
+                    return _mm_shuffle_epi32(bytes, 0xd8);
+                };
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(output + i), pack(square));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(output + count + i), pack(linear));
+            }
         }
 #endif
         for (; i < count; ++i) {
