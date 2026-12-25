@@ -284,16 +284,24 @@ class FeatureTransformer {
         }
     }
 
+    // Stockfish の append_changed_indices_both と同様に駒の組を先後で共有する。
+    // 将棋の駒番号は5ビットなので、後手視点では両方の色ビットを反転する。
+    static constexpr unsigned PieceCount = PIECE_NB;
+    static constexpr unsigned piece_pair(unsigned attacker, unsigned target) {
+        static_assert(PIECE_NB == 32);
+        return attacker * PieceCount + target;
+    }
+
     struct ThreatTable {
         // Fold promoted minors using native piece IDs.
-        unsigned base[PIECE_NB][PIECE_NB];
+        unsigned base[PieceCount * PieceCount];
         u16 offset[2][9][SQ_NB][SQ_NB]{};
         Bitboard steps[PIECE_NB][SQ_NB]{};
 #if defined(NNUE_CYF_SYMDEDUP)
         // Stockfish FullThreats の lut1 と同じく、駒の組と正規化後の from < to で引く。
         // 将棋では同種でも利きが一方向の場合があるため、逆向きの利きも照合する。
         static_assert(PIECE_NB <= 32);
-        u32 exclude[PIECE_NB][PIECE_NB][2]{};
+        u32 exclude[PieceCount * PieceCount][2]{};
         u32 reverse[SQ_NB][SQ_NB]{};
 #endif
         ThreatTable() {
@@ -316,8 +324,8 @@ class FeatureTransformer {
                     }
                     for (int a = 0; a < PIECE_NB; ++a) {
                         const int ac = piece_class(Piece(a)), tc = piece_class(target);
-                        exclude[a][target][0] = ac < tc ? bit : 0;
-                        exclude[a][target][1] = ac <= tc ? bit : 0;
+                        exclude[piece_pair(a, target)][0] = ac < tc ? bit : 0;
+                        exclude[piece_pair(a, target)][1] = ac <= tc ? bit : 0;
                     }
                 }
 #endif
@@ -342,7 +350,7 @@ class FeatureTransformer {
             assert(row == 216720);
             for (int a = 0; a < PIECE_NB; ++a)
                 for (int t = 0; t < PIECE_NB; ++t)
-                    base[a][t] = bases[color_of(Piece(a))][piece_class(Piece(a))]
+                    base[piece_pair(a, t)] = bases[color_of(Piece(a))][piece_class(Piece(a))]
                                       [color_of(Piece(t))][piece_class(Piece(t))];
         }
     };
@@ -363,14 +371,6 @@ class FeatureTransformer {
     static Context context(const Position& pos, Color view) {
         const auto king = pos.square<KING>(view);
         return Context(view == BLACK ? king : Inv(king), view);
-    }
-
-    static unsigned edge(const Context& ctx, Piece pc, Square from, Piece target, Square to) {
-        const auto& table = threat_table();
-        // Stockfish FullThreats::make_index と同様に後手視点では駒の色を反転する。
-        const unsigned swap = unsigned(PIECE_WHITE) * unsigned(ctx.perspective);
-        return table.base[pc ^ swap][target ^ swap]
-             + table.offset[color_of(pc) != ctx.perspective][piece_class(pc)][ctx.squares[from]][ctx.squares[to]];
     }
 
     static int points(const Position& pos, Color owner) {
@@ -490,15 +490,16 @@ class FeatureTransformer {
         Rows<PieceWeight, 40 + (CanPackThreat ? 2 : 0)> piece;
         Rows<i8, 38 * 8 + 2> extra;
     };
-    void record_edge(RowSet& set, const Context& ctx, Piece pc, Square from, Piece target, Square to) const {
-#if defined(NNUE_CYF_SYMDEDUP)
+    void record_edge(RowSet& set, const Context& ctx, Piece pc, Square from, Square to, unsigned pair) const {
         const auto& table = threat_table();
-        if (table.reverse[from][to] & table.exclude[pc][target][ctx.squares[from] < ctx.squares[to]])
-            return;
+        const auto f = ctx.squares[from], t = ctx.squares[to];
+#if defined(NNUE_CYF_SYMDEDUP)
+        // 逆方向の利き判定は元の盤面の駒番号と升を使う。
+        if (table.reverse[from][to] & table.exclude[pair][f < t]) return;
 #endif
-        // Stockfish FullThreats と同様に、Threat の行番号は専用の重み配列の
-        // 先頭から数える。駒配置や入玉特徴との振り分けは不要。
-        const auto row = edge(ctx, pc, from, target, to);
+        constexpr unsigned swap = piece_pair(PIECE_WHITE, PIECE_WHITE);
+        const auto row = table.base[pair ^ (ctx.perspective == WHITE ? swap : 0)]
+                       + table.offset[color_of(pc) != ctx.perspective][piece_class(pc)][f][t];
         if constexpr (CanPackThreat) {
             if (packedThreat) {
                 set.extra.push(extraWeights.data() + usize(row) * PackedWidth, PackedWidth);
@@ -938,7 +939,7 @@ class FeatureTransformer {
 #if defined(NNUE_CYF_NEE)
                               if (color_of(pc) != ctx.perspective && color_of(target) != ctx.perspective) return;
 #endif
-                              record_edge(add ? added : removed, ctx, pc, from, target, to);
+                              record_edge(add ? added : removed, ctx, pc, from, to, piece_pair(pc, target));
                           });
     }
 
@@ -1026,7 +1027,7 @@ class FeatureTransformer {
 #endif
                         while (targets) {
                             const Square to = targets.pop_lsb();
-                            record_edge(adds[c], ctx[c], pc, from, pos.piece_on(to), to);
+                            record_edge(adds[c], ctx[c], pc, from, to, piece_pair(pc, pos.piece_on(to)));
                         }
                     }
                 }
@@ -1047,12 +1048,13 @@ class FeatureTransformer {
         if constexpr (ThreatRows) {
             if (base && (reuse[0] || reuse[1])) {
                 auto emit = [&](bool added, Piece pc, Square from, Piece target, Square to) {
+                    const auto pair = piece_pair(pc, target);
                     for (Color c : {BLACK, WHITE}) {
                         if (!reuse[c]) continue;
 #if defined(NNUE_CYF_NEE)
                         if (color_of(pc) != c && color_of(target) != c) continue;
 #endif
-                        record_edge(added ? adds[c] : removes[c], ctx[c], pc, from, target, to);
+                        record_edge(added ? adds[c] : removes[c], ctx[c], pc, from, to, pair);
                     }
                 };
                 if (base == st->previous) {
