@@ -300,9 +300,10 @@ class FeatureTransformer {
 #if defined(NNUE_CYF_SYMDEDUP)
         // Stockfish FullThreats の lut1 と同じく、駒の組と正規化後の from < to で引く。
         // 将棋では同種でも利きが一方向の場合があるため、逆向きの利きも照合する。
-        static_assert(PIECE_NB <= 32);
-        u32 exclude[PieceCount * PieceCount][2]{};
-        u32 reverse[SQ_NB][SQ_NB]{};
+        // 逆向きの利きは歩・香・桂・銀・金相当の5種だけ先後を区別する。
+        // 角・飛・馬・龍は先後共通なので、計14ビットで表せる。
+        u16 exclude[PieceCount * PieceCount][2]{};
+        u16 reverse[SQ_NB][SQ_NB]{};
 #endif
         ThreatTable() {
             for (Color c : {BLACK, WHITE})
@@ -315,15 +316,18 @@ class FeatureTransformer {
 #if defined(NNUE_CYF_SYMDEDUP)
             for (Color c : {BLACK, WHITE})
                 for (PieceType pt = PAWN; pt <= DRAGON; ++pt) {
+                    if (pt == KING) continue;
                     const Piece target = make_piece(c, pt);
-                    const u32 bit = u32{1} << target;
+                    const int tc = piece_class(target);
+                    const int index = tc < 5 && c == WHITE ? tc + 9 : tc;
+                    const u16 bit = u16(1u << index);
                     // 順方向の利きがあるので、逆方向にも途中の遮蔽物はない。
                     for (Square to = SQ_ZERO; to < SQ_NB; ++to) {
                         auto sources = Attacks::attacks_bb(target, to, Bitboard(0));
                         while (sources) reverse[sources.pop_lsb()][to] |= bit;
                     }
                     for (int a = 0; a < PIECE_NB; ++a) {
-                        const int ac = piece_class(Piece(a)), tc = piece_class(target);
+                        const int ac = piece_class(Piece(a));
                         exclude[piece_pair(a, target)][0] = ac < tc ? bit : 0;
                         exclude[piece_pair(a, target)][1] = ac <= tc ? bit : 0;
                     }
