@@ -34,44 +34,79 @@ extern std::atomic<std::uint64_t> gps_move_count;
 using namespace Mate::Dfpn;
 
 namespace {
-// Solverの種類(エンジンオプションに使う文字列)
-const string position_parallel_name = "GPSdfpn";
-const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSExperimental", "GPSStagedExperimental",
-                                    "GPSStaged3Experimental", "GPSDagExperimental", "GPSOracleExperimental",
-                                    "GPSDagOracleExperimental", "GPSDagOracleTreeExperimental", "GPSDagOracleCycleExperimental",
-                                    "GPSPreciseExperimental", "HistoryProofExperimental", "HistoryProofSfenExperimental",
-                                    "HistoryGuidedExperimental", "HistoryGuidedSfenExperimental",
-                                    "HistoryDfpnExperimental", "HistoryDfpnSfenExperimental",
-                                    "HistoryDfpnFrontierExperimental", "HistoryDfpnFrontierSfenExperimental",
-                                    "RecursiveWitnessExperimental", "RecursiveWitnessSfenExperimental",
-                                    "HistoryDfpnIterativeExperimental", "HistoryDfpnIterativeSfenExperimental"
+// USIの選択肢と探索方式を一緒に定義し、研究用オプションの有無や登録順に依存させない。
+constexpr char position_parallel_name[] = "GPSdfpn";
+enum class SolverKind {
+    Legacy, GpsStudy, Proof, Guided, Dfpn, Frontier, Witness, Iterative, Paired, FlatPaired,
+    PositionGps, HistoryGps
+};
+
+struct SolverSpec {
+    const char* name;
+    SolverKind kind;
+    DfpnSolverType type = DfpnSolverType::None;
+    bool sfenRoot = false;
+};
+
+constexpr SolverSpec solvers[] = {
+    {"32bitNodeSolver", SolverKind::Legacy, DfpnSolverType::Node32bit},
+    {"64bitNodeSolver", SolverKind::Legacy, DfpnSolverType::Node64bit},
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+    {"GPSExperimental", SolverKind::GpsStudy, DfpnSolverType::GpsExperimental},
+    {"GPSStagedExperimental", SolverKind::GpsStudy, DfpnSolverType::GpsStagedExperimental},
+    {"GPSStaged3Experimental", SolverKind::GpsStudy, DfpnSolverType::GpsStaged3Experimental},
+    {"GPSDagExperimental", SolverKind::GpsStudy, DfpnSolverType::GpsDagExperimental},
+    {"GPSOracleExperimental", SolverKind::GpsStudy, DfpnSolverType::GpsOracleExperimental},
+    {"GPSDagOracleExperimental", SolverKind::GpsStudy, DfpnSolverType::GpsDagOracleExperimental},
+    {"GPSDagOracleTreeExperimental", SolverKind::GpsStudy, DfpnSolverType::GpsDagOracleTreeExperimental},
+    {"GPSDagOracleCycleExperimental", SolverKind::GpsStudy, DfpnSolverType::GpsDagOracleCycleExperimental},
+    {"GPSPreciseExperimental", SolverKind::GpsStudy, DfpnSolverType::GpsPreciseExperimental},
+    {"HistoryProofExperimental", SolverKind::Proof},
+    {"HistoryProofSfenExperimental", SolverKind::Proof, DfpnSolverType::None, true},
+    {"HistoryGuidedExperimental", SolverKind::Guided},
+    {"HistoryGuidedSfenExperimental", SolverKind::Guided, DfpnSolverType::None, true},
+    {"HistoryDfpnExperimental", SolverKind::Dfpn},
+    {"HistoryDfpnSfenExperimental", SolverKind::Dfpn, DfpnSolverType::None, true},
+    {"HistoryDfpnFrontierExperimental", SolverKind::Frontier},
+    {"HistoryDfpnFrontierSfenExperimental", SolverKind::Frontier, DfpnSolverType::None, true},
+    {"RecursiveWitnessExperimental", SolverKind::Witness},
+    {"RecursiveWitnessSfenExperimental", SolverKind::Witness, DfpnSolverType::None, true},
+    {"HistoryDfpnIterativeExperimental", SolverKind::Iterative},
+    {"HistoryDfpnIterativeSfenExperimental", SolverKind::Iterative, DfpnSolverType::None, true},
 #if defined(GPS_DFPN_REFUTATION_STUDY)
-                                    , "HistoryDfpnPairedExperimental", "HistoryDfpnPairedSfenExperimental"
+    {"HistoryDfpnPairedExperimental", SolverKind::Paired},
+    {"HistoryDfpnPairedSfenExperimental", SolverKind::Paired, DfpnSolverType::None, true},
 #endif
 #if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
-                                    , "HistoryDfpnPairedFlatExperimental", "HistoryDfpnPairedFlatSfenExperimental"
+    {"HistoryDfpnPairedFlatExperimental", SolverKind::FlatPaired},
+    {"HistoryDfpnPairedFlatSfenExperimental", SolverKind::FlatPaired, DfpnSolverType::None, true},
 #endif
+#endif
+    {position_parallel_name, SolverKind::PositionGps},
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
-                                    , position_parallel_name
+    {"GPSHistoryExperimental", SolverKind::HistoryGps},
 #endif
-                                    , "GPSHistoryExperimental"
 };
 const vector<string> mate_goal_list = {"AnyMate", "PreferShort", "OptimalLine"};
-const string history_gps_name = "GPSHistoryExperimental";
-#if !defined(GPS_DFPN_RESEARCH_OPTIONS)
-const vector<string> public_solver_list = {solver_list[0], solver_list[1], position_parallel_name};
-#endif
+
 }
 
 namespace Search {
 
-class YaneuraOuMateWorker: public Generic::Worker {
+// 補助スレッドにはソルバーから直接ジョブを渡す。局面と探索状態は
+// ソルバーが保持し、ノード数もメインWorkerでまとめて報告する。
+class MateHelperWorker final : public Generic::Worker {
+   public:
+    void start_searching() override { ASSERT_LV3(false); }
+};
+
+class YaneuraOuMateWorker final : public Generic::Worker {
    public:
     YaneuraOuMateWorker(Generic::ThreadPool& threads, OptionsMap& options, MateDfpnSolverInterface& solver,
-                        std::mutex& completionMutex, std::condition_variable& completionCv, std::size_t index,
+                        std::mutex& completionMutex, std::condition_variable& completionCv,
                         MateGoal goal, bool configurableGoal, bool configurableDfpnGoal, bool gpsGoal) :
         threads(threads), options(options), solver(solver), completionMutex(completionMutex), completionCv(completionCv),
-        index(index), goal(goal), configurableGoal(configurableGoal), configurableDfpnGoal(configurableDfpnGoal), gpsGoal(gpsGoal) {}
+        goal(goal), configurableGoal(configurableGoal), configurableDfpnGoal(configurableDfpnGoal), gpsGoal(gpsGoal) {}
 
     ~YaneuraOuMateWorker() override {
         if (searchThread.joinable()) {
@@ -85,7 +120,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
     }
 
     std::uint64_t nodes_searched() const override {
-        return index == 0 && hasSearched && !rejectNullHistory ? solver.get_nodes_searched() : 0;
+        return hasSearched && !rejectNullHistory ? solver.get_nodes_searched() : 0;
     }
 
     Position rootPos;
@@ -98,7 +133,6 @@ class YaneuraOuMateWorker: public Generic::Worker {
     MateDfpnSolverInterface& solver;
     std::mutex& completionMutex;
     std::condition_variable& completionCv;
-    std::size_t index;
     MateGoal goal;
     bool configurableGoal;
     bool configurableDfpnGoal;
@@ -191,13 +225,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
 
    public:
 
-    // このworker(探索用の1つのスレッド)の初期化
-    // 📝 スレッドプールの生成・再作成後などに、ThreadPool::clear()から各スレッド上で呼ばれる。
-    virtual void clear() override {}
-	
-    // Workerによる探索の開始
-    // 📝　メインスレッドに対して呼び出される。
-    //     そのあと非メインスレッドに対してstart_searching()を呼び出すのは、threads.start_searching()を呼び出すと良い。
+    // 探索開始とUSI応答はメインWorkerだけが担当する。
     virtual void start_searching() override {
         hasSearched = true;
         if (rejectNullHistory.load(std::memory_order_relaxed)) {
@@ -271,9 +299,11 @@ class YaneuraOuMateWorker: public Generic::Worker {
             // 探索完了を監視側へ通知する。完了時刻は探索ジョブ終了後に参照する。
             start_search_job([&]() {
                 auto result = solver.mate_dfpn(rootPos);
+                // 監視側とのロック待ちは探索時間に含めない。
+                const auto finishedAt = time.elapsed();
                 {
                     std::lock_guard<std::mutex> lock(completionMutex);
-                    completedAt = time.elapsed();
+                    completedAt = finishedAt;
                     move = result;
                 }
                 completionCv.notify_one();
@@ -408,36 +438,26 @@ class YaneuraOuMateEngine: public Engine {
         else if (useHistorySolver) configure_history_solver(historySolver, assumeSfenRoot);
         const bool rejectNull = rejectGpsNullMoves
             && std::find(moves_from_game_root.begin(), moves_from_game_root.end(), Move::null()) != moves_from_game_root.end();
+        // 探索を開始するのはWorker 0だけ。並列ソルバーは内部で補助スレッドに
+        // 局面を渡す。全Workerの停止は冒頭で確認済みで、pre_start_searching()は空。
+        auto& worker = static_cast<YaneuraOuMateWorker&>(mateThreads.worker(0));
         if (usePositionParallel) {
-            // 冒頭で全ワーカーの停止を確認済み。GPSdfpnは補助スレッドに
-            // ソルバー内で局面を渡し、このWorkerのpre_start_searching()は空。
-            // 根の準備と空の処理のために起床・完了待ちを繰り返さない。
-            auto& worker = static_cast<YaneuraOuMateWorker&>(mateThreads.worker(0));
             const bool copied = worker.rootPos.copy_mate_root_from(pos, 0);
             ASSERT_LV3(copied);
             (void) copied;
-            worker.rejectNullHistory.store(rejectNull, std::memory_order_relaxed);
-            worker.limits = limits;
             positionParallelSolver.dfpn_stop(false);
-            mateThreads.stop = false;
-            mateThreads.run_on_thread(0, [&worker] { worker.start_searching(); });
-            return;
         }
-        const auto rootsToPrepare = useHistoryGps ? std::size_t(1) : mateThreads.num_threads();
-        for (std::size_t i = 0; i < rootsToPrepare; ++i)
-            mateThreads.run_on_thread(i, [&, i] {
-                auto& worker = static_cast<YaneuraOuMateWorker&>(mateThreads.worker(i));
-                if (!useHistorySolver || !worker.rootPos.copy_mate_history_from(
-                        pos, Mate::GpsDfpn::ValidatedHistoryLimit,
-                        useRecursiveWitness ? Mate::GpsDfpn::RecursiveWitnessSolver::MaxPlies
-                                            : std::max(Mate::GpsDfpn::HistoryProofSolver::MaxProofPlies,
-                                                       Mate::GpsDfpn::HistoryDfpnPrototype::FrontierTestMaxPlies)))
-                    worker.rootPos.copy_from(pos);
-                worker.rejectNullHistory.store(rejectNull, std::memory_order_relaxed);
-                worker.limits = limits;
-            });
-        mateThreads.wait_for_search_finished();
-        mateThreads.start_thinking(!useHistoryGps);
+        else if (!useHistorySolver || !worker.rootPos.copy_mate_history_from(
+                     pos, Mate::GpsDfpn::ValidatedHistoryLimit,
+                     useRecursiveWitness ? Mate::GpsDfpn::RecursiveWitnessSolver::MaxPlies
+                                         : std::max(Mate::GpsDfpn::HistoryProofSolver::MaxProofPlies,
+                                                    Mate::GpsDfpn::HistoryDfpnPrototype::FrontierTestMaxPlies)))
+            worker.rootPos.copy_from(pos);
+
+        worker.rejectNullHistory.store(rejectNull, std::memory_order_relaxed);
+        worker.limits = limits;
+        mateThreads.stop = false;
+        mateThreads.run_on_thread(0, [&worker] { worker.start_searching(); });
     }
 
     void stop() override {
@@ -493,64 +513,38 @@ class YaneuraOuMateEngine: public Engine {
         // ソルバーを設定し直す前に、参照しているWorkerを停止・破棄する。
         stop();
         mateThreads.shutdown();
-        // Sovler種別
-        auto solver_type = (string) options["SolverType"];
-        useHistoryGps = solver_type == history_gps_name;
-        usePositionParallel = solver_type == position_parallel_name;
+        const auto& option = options["SolverType"];
+        const auto selected = std::find_if(std::begin(solvers), std::end(solvers),
+                                           [&](const SolverSpec& spec) { return option == spec.name; });
+        ASSERT_LV3(selected != std::end(solvers));
+        if (selected == std::end(solvers))
+            return;
+        const auto kind = selected->kind;
+        useHistoryGps = kind == SolverKind::HistoryGps;
+        usePositionParallel = kind == SolverKind::PositionGps;
         if (!useHistoryGps) historyGpsSolver.release();
         if (!usePositionParallel) positionParallelSolver.alloc(0);
-        assumeSfenRoot = solver_type == solver_list[12] || solver_type == solver_list[14]
-                      || solver_type == solver_list[16] || solver_type == solver_list[18] || solver_type == solver_list[20]
-                      || solver_type == solver_list[22];
+        assumeSfenRoot = selected->sfenRoot;
+        const bool usePaired = kind == SolverKind::Paired;
+        const bool useFlatPaired = kind == SolverKind::FlatPaired;
 #if defined(GPS_DFPN_REFUTATION_STUDY)
-        const bool usePaired = solver_type == solver_list[23] || solver_type == solver_list[24];
-        assumeSfenRoot |= solver_type == solver_list[24];
         historyDfpnSolver.set_paired_test(usePaired);
-#else
-        constexpr bool usePaired = false;
 #endif
 #if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
-        const bool useFlatPaired = solver_type == solver_list[25] || solver_type == solver_list[26];
-        assumeSfenRoot |= solver_type == solver_list[26];
         historyDfpnSolver.set_flat_paired_test(useFlatPaired);
-#else
-        constexpr bool useFlatPaired = false;
 #endif
-        const bool useGuided = solver_type == solver_list[13] || solver_type == solver_list[14];
-        const bool useIterative = solver_type == solver_list[21] || solver_type == solver_list[22];
-        useFrontier = solver_type == solver_list[17] || solver_type == solver_list[18] || useIterative || usePaired || useFlatPaired;
-        useHistoryDfpn = solver_type == solver_list[15] || solver_type == solver_list[16] || useFrontier;
-        useRecursiveWitness = solver_type == solver_list[19] || solver_type == solver_list[20];
-        useHistorySolver = useHistoryGps || solver_type == solver_list[11] || solver_type == solver_list[12] || useGuided
+        const bool useGuided = kind == SolverKind::Guided;
+        const bool useIterative = kind == SolverKind::Iterative;
+        useFrontier = kind == SolverKind::Frontier || useIterative || usePaired || useFlatPaired;
+        useHistoryDfpn = kind == SolverKind::Dfpn || useFrontier;
+        useRecursiveWitness = kind == SolverKind::Witness;
+        useHistorySolver = useHistoryGps || kind == SolverKind::Proof || useGuided
                         || useHistoryDfpn || useRecursiveWitness;
         historySolver.set_guided(useGuided);
         historyDfpnSolver.set_frontier_test(useFrontier);
         historyDfpnSolver.set_iterative_test(useIterative);
-        rejectGpsNullMoves = std::find(solver_list.begin() + 2, solver_list.begin() + 11, solver_type) != solver_list.begin() + 11;
-        if (solver_type == solver_list[0])
-            solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::Node32bit);
-        else if (solver_type == solver_list[1])
-            solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::Node64bit);
-        else if (solver_type == solver_list[2])
-            solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::GpsExperimental);
-        else if (solver_type == solver_list[3])
-            solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::GpsStagedExperimental);
-        else if (solver_type == solver_list[4])
-            solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::GpsStaged3Experimental);
-        else if (solver_type == solver_list[5])
-            solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::GpsDagExperimental);
-        else if (solver_type == solver_list[6])
-            solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::GpsOracleExperimental);
-        else if (solver_type == solver_list[7])
-            solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::GpsDagOracleExperimental);
-        else if (solver_type == solver_list[8])
-            solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::GpsDagOracleTreeExperimental);
-        else if (solver_type == solver_list[9])
-            solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::GpsDagOracleCycleExperimental);
-        else if (solver_type == solver_list[10])
-            solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::GpsPreciseExperimental);
-        else
-            solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::None);
+        rejectGpsNullMoves = kind == SolverKind::GpsStudy;
+        solver.ChangeSolverType(selected->type);
 
         u64 mem = options["USI_Hash"];
         if (usePositionParallel)
@@ -562,7 +556,7 @@ class YaneuraOuMateEngine: public Engine {
         else if (useHistoryDfpn)
             sync_cout << "info string USI_Hash limits history dfpn tree memory" << sync_endl;
         else if (useHistorySolver && !useGuided)
-            sync_cout << "info string " << solver_type << " does not use USI_Hash" << sync_endl;
+            sync_cout << "info string " << selected->name << " does not use USI_Hash" << sync_endl;
         else if (useGuided)
             sync_cout << "info string USI_Hash is used for GPS move ordering" << sync_endl;
         else
@@ -607,11 +601,10 @@ class YaneuraOuMateEngine: public Engine {
         //  0なら出力なし。
         options.add("PvInterval", Option(1000, 0, 100000));
 
-#if defined(GPS_DFPN_RESEARCH_OPTIONS)
-        options.add("SolverType", Option(solver_list, position_parallel_name));
-#else
-        options.add("SolverType", Option(public_solver_list, position_parallel_name));
-#endif
+        vector<string> solverNames;
+        for (const auto& spec : solvers)
+            solverNames.emplace_back(spec.name);
+        options.add("SolverType", Option(solverNames, position_parallel_name));
 
         // GPSdfpn 専用。旧ソルバーの探索目標は従来どおり。
         options.add("MateGoal", Option(vector<string>{"AnyMate", "OptimalLine"}, "AnyMate"));
@@ -646,24 +639,25 @@ class YaneuraOuMateEngine: public Engine {
     // スレッド数を反映させる関数
     virtual void resize_threads() override {
         stop();
+        wait_for_search_finished();
         const auto count = std::size_t(options["Threads"]);
-        historyGpsSolver.set_parallel_executor(count, [this](std::size_t workers, const Mate::GpsDfpn::HistoryGpsSolver::ParallelTask& task) {
+        // 呼び出し元でtask(0)を実行し、プールの補助スレッドだけを待つ。
+        const auto execute = [this](std::size_t workers, const std::function<void(std::size_t)>& task) {
             for (std::size_t i = 1; i < workers; ++i)
-                mateThreads.run_on_thread(i, [&, i] { task(i); });
+                mateThreads.run_on_thread(i, [&task, i] { task(i); });
             task(0);
             mateThreads.wait_for_helpers();
-        });
-        positionParallelSolver.set_parallel_executor(count, [this](std::size_t workers, const Mate::GpsDfpn::PositionParallelTask& task) {
-            for (std::size_t i = 1; i < workers; ++i)
-                mateThreads.run_on_thread(i, [&, i] { task(i); });
-            task(0);
-            mateThreads.wait_for_helpers();
-        });
+        };
+        historyGpsSolver.set_parallel_executor(count, execute);
+        positionParallelSolver.set_parallel_executor(count, execute);
         if (usePositionParallel && (!positionParallelSolver.prepare_workers() || !positionParallelSolver.prepare_storage()))
             sync_cout << "info string GPSdfpn worker allocation failed" << sync_endl;
         Generic::resize_with_numa(mateThreads, numaContext.get_numa_config(),
                                   std::string(options["NumaPolicy"]), count, boundNodes);
-        mateThreads.set_workers([&](std::size_t i) {
+        mateThreads.set_workers([&](std::size_t i) -> std::unique_ptr<Generic::Worker> {
+            if (i != 0)
+                return std::make_unique<MateHelperWorker>();
+
             MateDfpnSolverInterface& selected = usePositionParallel
                 ? static_cast<MateDfpnSolverInterface&>(positionParallelSolver)
                 : useHistoryGps
@@ -677,7 +671,7 @@ class YaneuraOuMateEngine: public Engine {
                 : static_cast<MateDfpnSolverInterface&>(solver);
             const auto goal = useHistorySolver && !useRecursiveWitness && !useHistoryGps ? MateGoal::OptimalLine : MateGoal::AnyMate;
             return std::make_unique<YaneuraOuMateWorker>(mateThreads, options, selected, completionMutex, completionCv,
-                                                        i, goal, useRecursiveWitness, useHistoryDfpn, usePositionParallel);
+                                                        goal, useRecursiveWitness, useHistoryDfpn, usePositionParallel);
         });
     }
 };

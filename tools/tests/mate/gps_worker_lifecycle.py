@@ -39,6 +39,8 @@ def main():
             line = output.get(timeout=20)
             if line is None:
                 raise AssertionError(f'engine exited: {lines[-10:]}')
+            if line.startswith('checkmate ') and prefix != 'checkmate ':
+                raise AssertionError(f'unexpected extra reply: {line}')
             lines.append(line)
             if line.startswith(prefix):
                 return lines
@@ -121,9 +123,18 @@ def main():
                     raise AssertionError(f'{solver}: expected timeout: {lines}')
                 easy_mate()
                 print(f'{solver}, Threads={threads}: passed', flush=True)
+        # Combo values are case-insensitive. Exercise all public solvers after switching.
+        for name in ('32bitnodesolver', 'gpsdfpn', '64bitnodesolver'):
+            send('setoption name SolverType value ' + name)
+            send('isready')
+            until('readyok')
+            easy_mate()
         send('quit')
         if process.wait(timeout=10):
             raise AssertionError('engine exited with an error')
+        while (line := output.get(timeout=10)) is not None:
+            if line.startswith('checkmate '):
+                raise AssertionError(f'unexpected extra reply: {line}')
     finally:
         if process.poll() is None:
             process.kill()
