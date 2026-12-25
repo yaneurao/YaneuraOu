@@ -2032,17 +2032,11 @@ void Search::Worker::do_move(
     const Piece  pc = pos.moved_piece(move);
     const Square to = move.to_sq();
 
-#if STOCKFISH
+#if STOCKFISH || (defined(USE_AVX512) && defined(EVAL_SFNN))
+    // 子局面の補正値が読むss-2/ss-4/ss-6は、着手前にはss-1/ss-3/ss-5に当たる。
     prefetch(&(*(&ss - 1)->continuationCorrectionHistory)[pc][to]);
     prefetch(&(*(&ss - 3)->continuationCorrectionHistory)[pc][to]);
     prefetch(&(*(&ss - 5)->continuationCorrectionHistory)[pc][to]);
-#else
-#if defined(NNUE_FT_SPARSE8) && defined(USE_AVX512) && defined(EVAL_SFNN) && !defined(NO_PREFETCH)
-    // 子局面の補正値が読むss-2/ss-4/ss-6は、着手前にはss-1/ss-3/ss-5に当たる。
-    _mm_prefetch(reinterpret_cast<const char*>(&(*(&ss - 1)->continuationCorrectionHistory)[pc][to]), _MM_HINT_T0);
-    _mm_prefetch(reinterpret_cast<const char*>(&(*(&ss - 3)->continuationCorrectionHistory)[pc][to]), _MM_HINT_T0);
-    _mm_prefetch(reinterpret_cast<const char*>(&(*(&ss - 5)->continuationCorrectionHistory)[pc][to]), _MM_HINT_T0);
-#endif
 #endif
 
 #if STOCKFISH

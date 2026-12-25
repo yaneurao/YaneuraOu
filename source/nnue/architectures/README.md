@@ -989,6 +989,11 @@ AVX512では既定の上限を24本とし、タイルがFT幅を割り切る範�
 本方式はデフォルト無効。使用時は既存の`-DUSE_LAZY_EVALUATE -DUSE_FINNY_TABLES -DUSE_FINNY_RESET`に
 `-DNNUE_FT_SPARSE8`を追加する。AVX2／AVX512以外ではこの指定を無視する。
 
+SFNNv20のThreatFull／ThreatFullSDはFT重みを最初から8bitで保持するため、
+`NNUE_FT_SPARSE8`による変換は行わない。
+AVX512のSFNN探索では、この設定にかかわらず着手時に履歴テーブルを先読みする。
+共通の`prefetch()`を無効にするには`-DNO_PREFETCH`を指定する。
+
 融合版は、既存の8出力用カーネルとは別にAVX512VNNIの16出力用カーネルを使う。
 `test nn test_accumulator`では、融合前後の第1層の生の整数出力も比較する。
 Finnyの相殺除去は重複する特徴量の個数を保ち、駒落ちなどの重複にも対応する。
