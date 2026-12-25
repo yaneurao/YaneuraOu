@@ -398,23 +398,37 @@ class FeatureTransformer {
         const Bitboard occ = pos.pieces();
         const Bitboard clear = occ & ~dirty;
         Bitboard sources = dirty;
-        for (auto squares = dirty; squares;) sources |= pos.attackers_to(squares.pop_lsb(), clear);
+        // Stockfish の update_piece_threats と同様に変更升への短い利きは
+        // 逆引きの結果から直接列挙する。変更升の駒と、遮蔽が変わり得る
+        // 飛び駒だけは下で着手前後の利き先を比較する。
+        const auto sliders = pos.pieces(BISHOP_HORSE, ROOK_DRAGON, LANCE);
+        for (auto squares = dirty; squares;) {
+            const auto to = squares.pop_lsb();
+            const auto incoming = pos.attackers_to(to, clear) & clear;
+            sources |= incoming & sliders;
+            // 玉はThreatの対象外。遮蔽が変わる飛び駒の処理だけ残す。
+            const auto before = oldPiece(to), after = pos.piece_on(to);
+            const bool remove = before && type_of(before) != KING;
+            const bool add = after && type_of(after) != KING;
+            if (!remove && !add) continue;
+            auto steps = incoming & ~(sliders | pos.pieces(KING));
+            while (steps) {
+                const auto from = steps.pop_lsb();
+                const Piece pc = pos.piece_on(from);
+                if (remove) emit(false, pc, from, before, to);
+                if (add) emit(true, pc, from, after, to);
+            }
+        }
         while (sources) {
             const Square from = sources.pop_lsb();
             const Piece before = oldPiece(from), after = pos.piece_on(from);
             Bitboard removed(0), added(0);
-            if (before == after && before && type_of(before) != KING && !has_long_effect(before)) {
-                const auto touched = threat_table().steps[before][from] & dirty;
-                removed = touched & oldOcc;
-                added = touched & occ;
-            } else {
-                if (before && type_of(before) != KING) removed = attacks(before, from, oldOcc) & oldOcc;
-                if (after && type_of(after) != KING) added = attacks(after, from, occ) & occ;
-                if (before == after) {
-                    const auto stable = removed & added & ~dirty;
-                    removed ^= stable;
-                    added ^= stable;
-                }
+            if (before && type_of(before) != KING) removed = attacks(before, from, oldOcc) & oldOcc;
+            if (after && type_of(after) != KING) added = attacks(after, from, occ) & occ;
+            if (before == after) {
+                const auto stable = removed & added & ~dirty;
+                removed ^= stable;
+                added ^= stable;
             }
             while (removed) {
                 const auto to = removed.pop_lsb();
