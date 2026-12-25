@@ -106,6 +106,15 @@ struct Sfnn2Network {
                 for (IndexType i = 0; i < Hidden1Dims * InputDims; ++i)
                     packedW1[packed_first_weight_index(i)] = firstWeights[i];
                 if constexpr (SupportsPackedLater) {
+#if defined(USE_AVX2) && !defined(USE_AVX512)
+                    // Every activation is in [0,127], and -128 weights are rejected.
+                    // Bound every partial sum so we can start with the bias as in Stockfish.
+                    safeSecondBias = std::all_of(b2.begin(), b2.end(), [](i32 bias) {
+                        constexpr i32 margin = Hidden1Dims * 2 * 127 * 127;
+                        return bias >= std::numeric_limits<i32>::min() + margin
+                            && bias <= std::numeric_limits<i32>::max() - margin;
+                    });
+#endif
                     for (IndexType block = 0; block < Hidden1Dims * 2 / AffineChunkSize; ++block)
                         for (IndexType row = 0; row < Hidden2Dims; ++row)
                             for (IndexType k = 0; k < AffineChunkSize; ++k) {
@@ -363,6 +372,9 @@ struct Sfnn2Network {
     void propagate_second_avx2(const u8* input, i32* output) const {
         constexpr unsigned groups = Hidden2Dims / 8;
         __m256i sums[groups]{};
+        if (safeSecondBias)
+            for (unsigned group = 0; group < groups; ++group)
+                sums[group] = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b2.data() + group * 8));
         for (unsigned block = 0; block < 8; ++block) {
             u32 four;
             std::memcpy(&four, input + block * 4, sizeof(four));
@@ -373,8 +385,12 @@ struct Sfnn2Network {
                 SIMD::m256_add_dpbusd_epi32(sums[group], x, w);
             }
         }
-        for (unsigned group = 0; group < groups; ++group)
-            checked_add_store_avx2(sums[group], b2.data() + group * 8, output + group * 8);
+        if (safeSecondBias)
+            for (unsigned group = 0; group < groups; ++group)
+                store_layer_avx2(output + group * 8, sums[group]);
+        else
+            for (unsigned group = 0; group < groups; ++group)
+                checked_add_store_avx2(sums[group], b2.data() + group * 8, output + group * 8);
     }
 
     void propagate_first_avx2(const u8* input, i32* output, const NNZInfo<NnzDimensions>* nnz) const {
@@ -650,6 +666,9 @@ struct Sfnn2Network {
     std::array<i32, Hidden1Dims> b1{};
     std::array<i8, SupportsNnz ? 0 : usize(Hidden1Dims) * InputDims> w1{};
 #if defined(USE_AVX512) || defined(USE_AVX2)
+#if !defined(USE_AVX512)
+    bool safeSecondBias = false;
+#endif
     // Align the packed rows as in Stockfish. The unused std::array<i8, 0>
     // above can otherwise misalign every 64-byte row by one byte.
     alignas(CacheLineSize)

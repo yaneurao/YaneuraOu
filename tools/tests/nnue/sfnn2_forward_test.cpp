@@ -101,6 +101,14 @@ void check_forward(std::mt19937& rng, int trials) {
         }
         i32 b3 = int(rng() % 20001) - 10000;
         if constexpr (H1 == 16 && (H2 == 32 || H2 == 64)) {
+            // Both exact i32 endpoints must remain valid.
+            if (trial == 7 || trial == 8) {
+                constexpr i32 margin = 2 * H1 * 127 * 127;
+                w1.fill(0);
+                b1.fill(16384);
+                w2.fill(trial == 7 ? 127 : -127);
+                b2.fill(trial == 7 ? INT32_MAX - margin : INT32_MIN + margin);
+            }
             // All output inputs saturate at 127. Exercise both signs of the
             // largest packed dot product and a bias near the opposite limit.
             if (trial == 5 || trial == 6) {
@@ -226,7 +234,7 @@ void check_forward(std::mt19937& rng, int trials) {
 }
 
 // Exercise overflow detection in each optimized affine layer in a subprocess.
-void trigger_overflow(bool second, bool negative) {
+void trigger_overflow(int mode) {
     constexpr int W = 1024, H1 = 16, H2 = 32;
     std::array<i32, H1> b1{};
     std::array<i32, H2> b2{};
@@ -235,7 +243,15 @@ void trigger_overflow(bool second, bool negative) {
     std::array<i8, (H1 + H2) * 2> w3{};
     std::array<u8, W> input{};
     input[0] = 127;
-    if (second) {
+    const bool negative = mode % 2 != 0;
+    if (mode >= 4) {
+        // Only the last bias is one unit outside the safe range. Saturate all
+        // first-layer activations so the last lane really overflows by one.
+        constexpr i32 margin = 2 * H1 * 127 * 127;
+        b1.fill(16384);
+        b2.back() = negative ? INT32_MIN + margin - 1 : INT32_MAX - margin + 1;
+        w2.fill(negative ? -127 : 127);
+    } else if (mode >= 2) {
         b1[0] = 16384;
         b2[0] = negative ? -INT32_MAX : INT32_MAX;
         w2[0] = negative ? -127 : 127;
@@ -259,7 +275,7 @@ void trigger_overflow(bool second, bool negative) {
 int main(int argc, char** argv) {
     if (argc == 2) {
         const int mode = std::atoi(argv[1]);
-        trigger_overflow(mode >= 2, mode % 2 != 0);
+        trigger_overflow(mode);
         return 0;
     }
     std::mt19937 rng(20261207);
