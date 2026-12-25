@@ -520,14 +520,20 @@ struct Sfnn2Network {
                 return;
             }
         }
-        unsigned i = 0;
-        for (; i + 3 <= nnz.count; i += 3) {
-            add(nnz.nnz[i], a);
-            add(nnz.nnz[i + 1], b);
-            add(nnz.nnz[i + 2], c);
+        // Stockfishと同様にVNNIの依存を3系列に分け、端数は合算後に処理する。
+        const auto* start = nnz.nnz;
+        const auto* end   = start + nnz.count;
+        while (end - start >= 3) {
+            const auto i0 = *start++;
+            const auto i1 = *start++;
+            const auto i2 = *start++;
+            add(i0, a);
+            add(i1, b);
+            add(i2, c);
         }
-        for (; i < nnz.count; ++i) add(nnz.nnz[i], a);
-        const auto sum = _mm512_add_epi32(_mm512_add_epi32(a, b), c);
+        auto sum = _mm512_add_epi32(_mm512_add_epi32(a, b), c);
+        while (start < end)
+            add(*start++, sum);
         checked_add_store(sum, b1.data(), output);
     }
 
