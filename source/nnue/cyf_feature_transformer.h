@@ -302,8 +302,22 @@ class FeatureTransformer {
     struct alignas(CacheLineSize) ThreatTable {
         // Fold promoted minors using native piece IDs.
         unsigned base[PieceCount * PieceCount];
-        u8 movement[PieceCount]{};
-        u16 offset[14][SQ_NB][SQ_NB]{};
+        // 歩・香・桂・銀・金相当は、利き先の升番号が利き元から±11以内。
+        // from * 22 + to = from * 23 + (to - from) なので、隣の行と重ならない。
+        // 角・飛・馬・龍は従来どおり全81升を使う。
+        static constexpr unsigned NarrowStride = 22;
+        static constexpr unsigned NarrowSize = NarrowStride * (int(SQ_NB) - 1) + int(SQ_NB);
+        static constexpr unsigned FullSize = unsigned(SQ_NB) * unsigned(SQ_NB);
+        struct Layout {
+            u16 start;
+            u16 stride;
+            unsigned index(Square from, Square to) const {
+                return start + stride * int(from) + int(to);
+            }
+        };
+        Layout layout[PieceCount]{};
+        static_assert(10 * NarrowSize + 4 * FullSize <= 65536);
+        u16 offset[10 * NarrowSize + 4 * FullSize]{};
         Bitboard steps[PIECE_NB][SQ_NB]{};
 #if defined(NNUE_CYF_SYMDEDUP)
         // Stockfish FullThreats の lut1 と同じく、駒の組と正規化後の from < to で引く。
@@ -315,7 +329,11 @@ class FeatureTransformer {
             for (Color c : {BLACK, WHITE})
                 for (PieceType pt = PAWN; pt <= DRAGON; ++pt) {
                     const Piece pc = make_piece(c, pt);
-                    movement[pc] = u8(movement_class(pc));
+                    const auto m = movement_class(pc);
+                    if (m >= 5 && m < 9)
+                        layout[pc] = {u16(10 * NarrowSize + (m - 5) * FullSize), SQ_NB};
+                    else
+                        layout[pc] = {u16((m < 5 ? m : m - 4) * NarrowSize), NarrowStride};
                     if (has_long_effect(pc)) continue;
                     for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
                         steps[pc][sq] = Attacks::attacks_bb(pc, sq, Bitboard(0));
@@ -326,7 +344,7 @@ class FeatureTransformer {
                     if (pt == KING) continue;
                     const Piece target = make_piece(c, pt);
                     const int tc = piece_class(target);
-                    const u16 bit = u16(1u << movement[target]);
+                    const u16 bit = u16(1u << movement_class(target));
                     // 順方向の利きがあるので、逆方向にも途中の遮蔽物はない。
                     for (Square to = SQ_ZERO; to < SQ_NB; ++to) {
                         auto sources = Attacks::attacks_bb(target, to, Bitboard(0));
@@ -349,7 +367,8 @@ class FeatureTransformer {
                         auto targets = Attacks::attacks_bb(pc, from, Bitboard(0));
                         while (targets) {
                             const Square to = targets.pop_lsb();
-                            offset[movement[pc]][from][to] = count++;
+                            ASSERT_LV3(layout[pc].stride == SQ_NB || std::abs(int(to) - int(from)) <= 11);
+                            offset[layout[pc].index(from, to)] = count++;
                         }
                     }
                     for (auto& sideBases : bases[side][ac])
@@ -510,7 +529,7 @@ class FeatureTransformer {
 #endif
         constexpr unsigned swap = piece_pair(PIECE_WHITE, PIECE_WHITE);
         const auto oriented = pair ^ (ctx.perspective == WHITE ? swap : 0);
-        const auto row = table.base[oriented] + table.offset[table.movement[oriented / PieceCount]][f][t];
+        const auto row = table.base[oriented] + table.offset[table.layout[oriented / PieceCount].index(f, t)];
         if constexpr (CanPackThreat) {
             if (packedThreat) {
                 set.extra.push(extraWeights.data() + usize(row) * PackedWidth, PackedWidth);
