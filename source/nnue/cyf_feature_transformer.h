@@ -683,6 +683,19 @@ class FeatureTransformer {
         const auto* base = parent ? parent : biases;
         if constexpr (CanPackThreat) {
             if (packedThreat) {
+#if defined(USE_AVX512)
+                // Threat に差分がないときは駒配置だけを連続して更新できる。
+                if (!added.extra.count && !removed.extra.count && added.piece.count == removed.piece.count) {
+                    if (added.piece.count == 1) {
+                        accumulate_common<1>(dst, base, added, removed);
+                        return;
+                    }
+                    if (added.piece.count == 2) {
+                        accumulate_common<2>(dst, base, added, removed);
+                        return;
+                    }
+                }
+#endif
 #if (defined(USE_AVX512) || defined(USE_AVX2)) && defined(NNUE_SFNN2)
                 if (added.piece.count == 1 && removed.piece.count == 1)
                     accumulate_packed<1>(dst, base, added, removed);
