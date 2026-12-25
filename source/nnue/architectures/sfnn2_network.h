@@ -45,27 +45,19 @@ struct Sfnn2Network {
     static constexpr IndexType PackedFirstStride = Hidden1Dims * AffineChunkSize;
     static constexpr IndexType PackedSecondStride = Hidden2Dims * AffineChunkSize;
     struct Buffer {
-        i32 output;
 #if defined(USE_AVX512) || defined(USE_AVXVNNI)
-        // Match Stockfish's cache-line-aligned layer buffers.
-        alignas(CacheLineSize) i32 h1[Hidden1Dims];
-        alignas(CacheLineSize) i32 h2[Hidden2Dims];
-#if defined(USE_AVX512)
-        alignas(CacheLineSize) u8 concat[(Hidden1Dims + Hidden2Dims) * 2];
+        static constexpr usize LayerAlignment = CacheLineSize;
+#elif defined(USE_AVX2)
+        // c8a, GCC 15.2, 4sb 1024-16-32 (2026-12-08): aligning layers reduced
+        // bench 1024 1 from 1,150,112 to 1,137,765 NPS (five alternating pairs).
+        static constexpr usize LayerAlignment = InputDims == 1536 ? CacheLineSize : alignof(i32);
 #else
-        alignas(CacheLineSize) u8 a1[Hidden1Dims * 2];
-        alignas(CacheLineSize) u8 a2[Hidden2Dims * 2];
+        static constexpr usize LayerAlignment = alignof(i32);
 #endif
-#else
-        // On c8a, aligning these arrays in plain AVX2 reduced bench 1024 1
-        // from 1,150,112 to 1,137,765 NPS (five alternating pairs after
-        // warmup; GCC 15.2, 4sb 1024-16-32, 2026-12-08).
-        // 通常AVX2では各層を整列すると約1.07%遅く、現行配置を維持。
-        i32 h1[Hidden1Dims];
-        i32 h2[Hidden2Dims];
-        u8 a1[Hidden1Dims * 2];
-        u8 a2[Hidden2Dims * 2];
-#endif
+        i32 output;
+        alignas(LayerAlignment) i32 h1[Hidden1Dims];
+        alignas(LayerAlignment) i32 h2[Hidden2Dims];
+        alignas(LayerAlignment) u8 concat[(Hidden1Dims + Hidden2Dims) * 2];
     };
     static constexpr usize BufferSize = sizeof(Buffer);
     static constexpr u32 get_hash_value() { return 0x32534e4eu; }
@@ -200,13 +192,8 @@ struct Sfnn2Network {
 #endif
                                 ) const {
         auto& b = *reinterpret_cast<Buffer*>(buffer);
-#if defined(USE_AVX512)
         auto* a1 = b.concat;
         auto* a2 = b.concat + Hidden1Dims * 2;
-#else
-        auto* a1 = b.a1;
-        auto* a2 = b.a2;
-#endif
 #if defined(USE_AVX512)
         if constexpr (SupportsNnz)
             if (nnz) propagate_first_avx512_nnz(input, b.h1, *nnz);
@@ -260,7 +247,7 @@ struct Sfnn2Network {
         i64 output;
 #if defined(USE_AVX512) || defined(USE_AVX2)
         if constexpr (SupportsPackedLater)
-            output = i64(b3) + output_dot(a1, a2);
+            output = i64(b3) + output_dot(a1);
         else
 #endif
             output = i64(b3) + dot(w3.data(), a1, Hidden1Dims * 2)
@@ -288,16 +275,13 @@ struct Sfnn2Network {
 
     // Packed networks have at most 160 products of magnitude <= 127 * 127.
     // Reduce once in i32, keeping the potentially large bias addition in i64.
-    i32 output_dot(const u8* first, const u8* second) const {
+    i32 output_dot(const u8* input) const {
         auto sum = _mm256_setzero_si256();
-        const auto add = [&](const u8* input, const i8* weights) {
-            const auto x = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input));
-            const auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(weights));
+        for (unsigned i = 0; i < (Hidden1Dims + Hidden2Dims) * 2; i += 32) {
+            const auto x = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + i));
+            const auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW3.data() + i));
             SIMD::m256_add_dpbusd_epi32(sum, x, w);
-        };
-        add(first, packedW3.data());
-        for (unsigned i = 0; i < Hidden2Dims * 2; i += 32)
-            add(second + i, packedW3.data() + Hidden1Dims * 2 + i);
+        }
         return SIMD::m256_hadd(sum, 0);
     }
 
