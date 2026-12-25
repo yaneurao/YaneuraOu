@@ -400,36 +400,29 @@ struct Sfnn2Network {
         // Like Stockfish, split VNNI dot products into two dependency chains.
         auto lo2 = zero, hi2 = zero;
 #endif
-        auto add = [&](unsigned block, unsigned weightBlock, __m256i& sumLo, __m256i& sumHi) {
-            u32 four;
-            std::memcpy(&four, input + block * 4, sizeof(four));
-            const auto x = _mm256_set1_epi32(static_cast<int>(four));
-            const auto w0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW1.data() + weightBlock * PackedFirstStride));
-            const auto w1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW1.data() + weightBlock * PackedFirstStride + sizeof(__m256i)));
-            SIMD::m256_add_dpbusd_epi32(sumLo, x, w0);
-            SIMD::m256_add_dpbusd_epi32(sumHi, x, w1);
+        auto add = [](const u8* inputAddr, const i8* weights, __m256i& sumLo, __m256i& sumHi) {
+            i32 four;
+            std::memcpy(&four, inputAddr, sizeof(four));
+            const auto x = _mm256_set1_epi32(four);
+            const auto* col = reinterpret_cast<const __m256i*>(weights);
+            SIMD::m256_add_dpbusd_epi32(sumLo, x, _mm256_load_si256(col));
+            SIMD::m256_add_dpbusd_epi32(sumHi, x, _mm256_load_si256(col + 1));
         };
         if (nnz) {
-            for (unsigned base = 0; base < InputDims / 4; base += 64) {
-                u64 bits;
-                std::memcpy(&bits, nnz->bitset + base / 8, sizeof(bits));
-                if constexpr (InputDims == 1536) {
-                    // Dense groups are cheaper to read sequentially than via bit scans.
-                    if (bits == ~u64(0)) {
-                        for (unsigned j = base; j < base + 64; ++j)
-                            add(j, j, lo, hi);
-                        continue;
-                    }
-                }
+            static_assert(InputDims % 256 == 0);
+            for (IndexType k = 0; k < InputDims / 256; ++k) {
+                u64 bits = load_as<u64>(nnz->bitset + k * 8);
+                const auto* baseAddr = input + k * 256;
+                const auto* weightsBase = packedW1.data() + k * 64 * PackedFirstStride;
                 while (bits) {
-                    const auto block = unsigned(base + LSB64(bits));
+                    const auto i = LSB64(bits);
                     bits &= bits - 1;
-                    add(block, block, lo, hi);
+                    add(baseAddr + i * sizeof(i32), weightsBase + i * PackedFirstStride, lo, hi);
 #if defined(USE_AVXVNNI)
                     if (bits) {
-                        const auto block2 = unsigned(base + LSB64(bits));
+                        const auto j = LSB64(bits);
                         bits &= bits - 1;
-                        add(block2, block2, lo2, hi2);
+                        add(baseAddr + j * sizeof(i32), weightsBase + j * PackedFirstStride, lo2, hi2);
                     }
 #endif
                 }
@@ -445,7 +438,9 @@ struct Sfnn2Network {
                                  _mm_add_epi16(offsets, _mm_set1_epi16(block)));
                 count += POPCNT32(mask);
             }
-            for (unsigned i = 0; i < count; ++i) add(indices[i], sfnn2_avx2_block(indices[i]), lo, hi);
+            for (unsigned i = 0; i < count; ++i)
+                add(input + indices[i] * sizeof(i32),
+                    packedW1.data() + sfnn2_avx2_block(indices[i]) * PackedFirstStride, lo, hi);
         }
 #if defined(USE_AVXVNNI)
         lo = _mm256_add_epi32(lo, lo2);
