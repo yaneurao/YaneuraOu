@@ -666,11 +666,9 @@ struct Sfnn2Network {
     std::array<i32, Hidden1Dims> b1{};
     std::array<i8, SupportsNnz ? 0 : usize(Hidden1Dims) * InputDims> w1{};
 #if defined(USE_AVX512) || defined(USE_AVX2)
-#if defined(USE_AVX512)
     // Align the packed rows as in Stockfish. The unused std::array<i8, 0>
-    // above can otherwise offset every 64-byte weight load by one byte.
+    // above can otherwise misalign every 64-byte row by one byte.
     alignas(CacheLineSize)
-#endif
     std::array<i8, SupportsNnz ? usize(Hidden1Dims) * InputDims : 0> packedW1{};
     std::array<i8, SupportsPackedLater ? usize(Hidden2Dims) * Hidden1Dims * 2 : 0> packedW2{};
     std::array<i8, SupportsPackedLater ? usize(Hidden1Dims + Hidden2Dims) * 2 : 0> packedW3{};
