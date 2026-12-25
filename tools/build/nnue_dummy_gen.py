@@ -181,7 +181,7 @@ def parse_arch(arch: str):
     if sfnn2 and parts[0] != "SFNNV20":
         raise ValueError("SFNNv20 must be followed by an underscore")
     if sfnn2:
-        cyf = cyf_arch_parts(["SFNN", *parts[1:]], allow_any_width=True)
+        cyf = cyf_arch_parts(["SFNN", *parts[1:]], sfnn2=True)
         if cyf:
             options, parts = cyf
             parts[0] = "SFNNV20"

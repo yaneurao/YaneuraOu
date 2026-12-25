@@ -76,7 +76,7 @@ if sfnn2 and arches[0] != "SFNNV20":
     raise ValueError("SFNNv20 must be followed by an underscore")
 if sfnn2:
     regular_parts = ["SFNN", *arches[1:]]
-    cyf = cyf_arch_parts(regular_parts, allow_any_width=True) or ([], regular_parts)
+    cyf = cyf_arch_parts(regular_parts, sfnn2=True) or ([], regular_parts)
 else:
     cyf = cyf_arch_parts(arches)
 if cyf:
@@ -395,7 +395,7 @@ if SFNN:
 
     structure_string = (
         "SFNN-1536"
-        if input_feature == "halfkahm2"
+        if not sfnn2 and input_feature == "halfkahm2"
         and layers == ["1536", "15", "32", "9"]
         and layer_stack_name == "K3K3"
         else arch

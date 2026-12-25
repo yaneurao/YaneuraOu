@@ -288,6 +288,24 @@ SFNNv20_halfkahm2_CYF_ThreatFull_NEE_CYF_EK_1024_16_32_progress8
 `NEE`によってThreat重みの行数は変わらない。SFNNのCYFではFT幅は64の倍数が必要である。
 SFNNv20ではFT幅は正の偶数でよい。
 
+### SFNNv20のThreatFullとThreatFullSD
+
+```text
+SFNNv20_halfkahm2_ThreatFull_1536_16_64_k4k4
+SFNNv20_halfkahm2_ThreatFullSD_1536_16_64_k4k4
+```
+
+両方とも駒配置73,305行とThreat 216,720行を使い、玉を利きの両端から除く。
+敵駒同士も対象に含み、NEEや入玉特徴（EK）は付けない。全幅と下記の部分幅に対応する。
+
+- `ThreatFull` は両方向の利きを使う。
+- `ThreatFullSD`（SymDedup）は相互に利く場合だけ、駒種が大きい側からの利きを残す。
+  昇順は歩、香、桂、銀、金（成小駒を含む）、角、飛、馬、龍。
+  同じ駒種なら各視点でhalfkahm2と同じ回転・左右反転を適用後、升番号が大きい側を残す。
+
+SDでも行を詰めず、重みが非ゼロでも除外した方向は加算しない。
+nn.binのヘッダーはそれぞれのarch名を大文字にしたもので、両者を区別する。
+
 ### SFNNv20のThreat部分幅
 
 BulletOuで次のように学習した場合、ビルドには `arch` の値だけを指定する。

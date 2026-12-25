@@ -177,10 +177,17 @@ def parse_sfnn_buckets(spec: str) -> SfnnBucketSpec:
     )
 
 
-def cyf_arch_parts(parts, *, allow_any_width=False):
+def cyf_arch_parts(parts, *, sfnn2=False):
     """Decode the independent CYF feature switches before the SFNN dimensions."""
     if parts[:2] == ["SFNN", "FT8"]:
         raise ValueError("SFNN_FT8 has been removed; use SFNNv20")
+    # SFNNv20's standalone Threat variants share the CYF dictionary, without NEE or EK.
+    if (sfnn2 and parts[:2] == ["SFNN", "HALFKAHM2"]
+            and len(parts) > 2 and parts[2] in ("THREATFULL", "THREATFULLSD")):
+        options = ["THREATFULL"]
+        if parts[2] == "THREATFULLSD":
+            options.append("SYMDEDUP")
+        return options, parts[:2] + parts[3:]
     if parts[:1] != ["SFNN"] or "CYF" not in parts:
         return None
     feature_index = 1
@@ -208,6 +215,6 @@ def cyf_arch_parts(parts, *, allow_any_width=False):
         raise ValueError("NEE requires ThreatFull")
     if len(parts[i:]) < 3 or not all(value.isdigit() and int(value) > 0 for value in parts[i:i + 3]):
         raise ValueError("expected CYF dimensions FT_H1_H2")
-    if not allow_any_width and int(parts[i]) % 64:
+    if not sfnn2 and int(parts[i]) % 64:
         raise ValueError("CYF FT width must be a multiple of 64")
     return options, ["SFNN", parts[feature_index], *parts[i:]]

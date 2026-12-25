@@ -33,6 +33,18 @@ class Sfnn2Test(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('SFNNv20', result.stderr)
 
+    def test_standalone_threat(self):
+        for feature in ('ThreatFull', 'ThreatFullSD'):
+            for shape in ('1536_16_64_k4k4', '1024_16_32_Progress8'):
+                arch = f'SFNNv20_halfkahm2_{feature}_{shape}'
+                spec = parse_arch(arch)
+                self.assertEqual(spec['arch'], arch.upper())
+                self.assertEqual(spec['cyf'], ['THREATFULL', 'SYMDEDUP'] if feature.endswith('SD')
+                                 else ['THREATFULL'])
+        for invalid in ('ThreatFullSD_NEE', 'ThreatFull_NEE', 'ThreatFullSD_CYF_EK'):
+            with self.assertRaises(ValueError):
+                parse_arch(f'SFNNv20_halfkahm2_{invalid}_1536_16_64_k4k4')
+
     def test_architecture_and_variants(self):
         for suffix in ('k4k4', 'king4_by_king4'):
             parsed = parse_arch('SFNNv20_halfkahm2_CYF_ThreatFull_NEE_CYF_EK_1536_16_64_' + suffix)
