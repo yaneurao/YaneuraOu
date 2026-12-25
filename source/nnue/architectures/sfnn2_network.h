@@ -12,6 +12,7 @@
 #include <limits>
 #if defined(USE_AVX2) || defined(USE_AVX512)
 #include <immintrin.h>
+#include "../../memory.h"
 #endif
 
 namespace YaneuraOu::Eval::NNUE {
@@ -477,21 +478,25 @@ struct Sfnn2Network {
     }
 
     void propagate_second_avx512(const u8* input, i32* output) const {
-        constexpr unsigned groups = Hidden2Dims / 16;
-        __m512i sums[2][groups]{};
-        for (unsigned block = 0; block < 8; ++block) {
-            u32 four;
-            std::memcpy(&four, input + block * 4, sizeof(four));
-            const auto x = _mm512_set1_epi32(static_cast<int>(four));
-            for (unsigned group = 0; group < groups; ++group) {
-                const auto w = _mm512_loadu_si512(
-                  packedW2.data() + block * PackedSecondStride + group * sizeof(__m512i));
-                SIMD::m512_add_dpbusd_epi32(sums[block % 2][group], x, w);
+        constexpr IndexType NumChunks = Hidden1Dims * 2 / AffineChunkSize;
+        constexpr IndexType NumAccums = Hidden2Dims / (sizeof(__m512i) / sizeof(i32));
+        static_assert(NumChunks % 2 == 0);
+        // Stockfishと同様に隣接する2組を並行して積算する。
+        // バイアスはオーバーフロー検査のため最後に加算する。
+        __m512i acc[2 * NumAccums]{};
+        for (IndexType i = 0; i < NumChunks; i += 2) {
+            const auto in0 = _mm512_set1_epi32(load_as<i32>(input + i * sizeof(i32)));
+            const auto in1 = _mm512_set1_epi32(load_as<i32>(input + (i + 1) * sizeof(i32)));
+            const auto* col0 = packedW2.data() + i * PackedSecondStride;
+            const auto* col1 = col0 + PackedSecondStride;
+            UNROLLED_FOR (IndexType k = 0; k < NumAccums; ++k) {
+                SIMD::m512_add_dpbusd_epi32(acc[k], in0, _mm512_loadu_si512(col0 + k * sizeof(__m512i)));
+                SIMD::m512_add_dpbusd_epi32(acc[k + NumAccums], in1, _mm512_loadu_si512(col1 + k * sizeof(__m512i)));
             }
         }
-        for (unsigned group = 0; group < groups; ++group)
-            checked_add_store(_mm512_add_epi32(sums[0][group], sums[1][group]),
-                              b2.data() + group * 16, output + group * 16);
+        UNROLLED_FOR (IndexType k = 0; k < NumAccums; ++k)
+            checked_add_store(_mm512_add_epi32(acc[k], acc[k + NumAccums]),
+                              b2.data() + k * 16, output + k * 16);
     }
 
     void propagate_first_avx512_nnz(const u8* input, i32* output, const NNZInfo<NnzDimensions>& nnz) const {
