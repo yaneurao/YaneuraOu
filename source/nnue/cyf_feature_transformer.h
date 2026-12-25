@@ -292,16 +292,22 @@ class FeatureTransformer {
         return attacker * PieceCount + target;
     }
 
-    struct ThreatTable {
+    // 歩・香・桂・銀・金相当だけは先後で利きが異なる。
+    // 角・飛・馬・龍は升の列挙順も同じなので、Stockfishのlut2と同様に共有する。
+    static unsigned movement_class(Piece pc) {
+        const int ac = piece_class(pc);
+        return ac < 5 && color_of(pc) == WHITE ? ac + 9 : ac;
+    }
+
+    struct alignas(CacheLineSize) ThreatTable {
         // Fold promoted minors using native piece IDs.
         unsigned base[PieceCount * PieceCount];
-        u16 offset[2][9][SQ_NB][SQ_NB]{};
+        u8 movement[PieceCount]{};
+        u16 offset[14][SQ_NB][SQ_NB]{};
         Bitboard steps[PIECE_NB][SQ_NB]{};
 #if defined(NNUE_CYF_SYMDEDUP)
         // Stockfish FullThreats の lut1 と同じく、駒の組と正規化後の from < to で引く。
         // 将棋では同種でも利きが一方向の場合があるため、逆向きの利きも照合する。
-        // 逆向きの利きは歩・香・桂・銀・金相当の5種だけ先後を区別する。
-        // 角・飛・馬・龍は先後共通なので、計14ビットで表せる。
         u16 exclude[PieceCount * PieceCount][2]{};
         u16 reverse[SQ_NB][SQ_NB]{};
 #endif
@@ -309,6 +315,7 @@ class FeatureTransformer {
             for (Color c : {BLACK, WHITE})
                 for (PieceType pt = PAWN; pt <= DRAGON; ++pt) {
                     const Piece pc = make_piece(c, pt);
+                    movement[pc] = u8(movement_class(pc));
                     if (has_long_effect(pc)) continue;
                     for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
                         steps[pc][sq] = Attacks::attacks_bb(pc, sq, Bitboard(0));
@@ -319,8 +326,7 @@ class FeatureTransformer {
                     if (pt == KING) continue;
                     const Piece target = make_piece(c, pt);
                     const int tc = piece_class(target);
-                    const int index = tc < 5 && c == WHITE ? tc + 9 : tc;
-                    const u16 bit = u16(1u << index);
+                    const u16 bit = u16(1u << movement[target]);
                     // 順方向の利きがあるので、逆方向にも途中の遮蔽物はない。
                     for (Square to = SQ_ZERO; to < SQ_NB; ++to) {
                         auto sources = Attacks::attacks_bb(target, to, Bitboard(0));
@@ -337,12 +343,13 @@ class FeatureTransformer {
             unsigned row = 0;
             for (int side = 0; side < 2; ++side)
                 for (int ac = 0; ac < 9; ++ac) {
+                    const auto pc = make_piece(Color(side), classes[ac]);
                     unsigned count = 0;
                     for (Square from = SQ_ZERO; from < SQ_NB; ++from) {
-                        auto targets = Attacks::attacks_bb(make_piece(Color(side), classes[ac]), from, Bitboard(0));
+                        auto targets = Attacks::attacks_bb(pc, from, Bitboard(0));
                         while (targets) {
                             const Square to = targets.pop_lsb();
-                            offset[side][ac][from][to] = count++;
+                            offset[movement[pc]][from][to] = count++;
                         }
                     }
                     for (auto& sideBases : bases[side][ac])
@@ -494,7 +501,7 @@ class FeatureTransformer {
         Rows<PieceWeight, 40 + (CanPackThreat ? 2 : 0)> piece;
         Rows<i8, 38 * 8 + 2> extra;
     };
-    void record_edge(RowSet& set, const Context& ctx, Piece pc, Square from, Square to, unsigned pair) const {
+    void record_edge(RowSet& set, const Context& ctx, Square from, Square to, unsigned pair) const {
         const auto& table = threat_table();
         const auto f = ctx.squares[from], t = ctx.squares[to];
 #if defined(NNUE_CYF_SYMDEDUP)
@@ -502,8 +509,8 @@ class FeatureTransformer {
         if (table.reverse[from][to] & table.exclude[pair][f < t]) return;
 #endif
         constexpr unsigned swap = piece_pair(PIECE_WHITE, PIECE_WHITE);
-        const auto row = table.base[pair ^ (ctx.perspective == WHITE ? swap : 0)]
-                       + table.offset[color_of(pc) != ctx.perspective][piece_class(pc)][f][t];
+        const auto oriented = pair ^ (ctx.perspective == WHITE ? swap : 0);
+        const auto row = table.base[oriented] + table.offset[table.movement[oriented / PieceCount]][f][t];
         if constexpr (CanPackThreat) {
             if (packedThreat) {
                 set.extra.push(extraWeights.data() + usize(row) * PackedWidth, PackedWidth);
@@ -943,7 +950,7 @@ class FeatureTransformer {
 #if defined(NNUE_CYF_NEE)
                               if (color_of(pc) != ctx.perspective && color_of(target) != ctx.perspective) return;
 #endif
-                              record_edge(add ? added : removed, ctx, pc, from, to, piece_pair(pc, target));
+                              record_edge(add ? added : removed, ctx, from, to, piece_pair(pc, target));
                           });
     }
 
@@ -1031,7 +1038,7 @@ class FeatureTransformer {
 #endif
                         while (targets) {
                             const Square to = targets.pop_lsb();
-                            record_edge(adds[c], ctx[c], pc, from, to, piece_pair(pc, pos.piece_on(to)));
+                            record_edge(adds[c], ctx[c], from, to, piece_pair(pc, pos.piece_on(to)));
                         }
                     }
                 }
@@ -1058,7 +1065,7 @@ class FeatureTransformer {
 #if defined(NNUE_CYF_NEE)
                         if (color_of(pc) != c && color_of(target) != c) continue;
 #endif
-                        record_edge(added ? adds[c] : removes[c], ctx[c], pc, from, to, pair);
+                        record_edge(added ? adds[c] : removes[c], ctx[c], from, to, pair);
                     }
                 };
                 if (base == st->previous) {
