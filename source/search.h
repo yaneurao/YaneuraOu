@@ -829,6 +829,9 @@ class Worker {
     //   dは探索深さ、mnは指し手番号。
     int reduction(bool i, Depth d, int mn) const;
 
+    std::array<int, 17> lmrMultipliers;
+    int lmr_history(int history, int depth) const;
+
 	// Pointer to the search manager, only allowed to be called by the main thread
     // 検索マネージャへのポインタ。メインスレッドからのみ呼び出すことが許可されています。
 

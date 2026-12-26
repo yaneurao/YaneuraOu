@@ -337,8 +337,7 @@ void initialize_reductions(std::array<int, MAX_MOVES>& reductions) {
 
 namespace YaneuraOu {
 
-inline int lmr_divisor(int depth) {
-    int d = std::min(depth, 16);
+inline int lmr_divisor(int d) {
     return 2989 + 6 * (d - 9) * (d - 8);
 }
 
@@ -2100,9 +2099,26 @@ void Search::Worker::undo_move(Position& pos, const Move move) {
 void Search::Worker::undo_null_move(Position& pos) { pos.undo_null_move(); }
 
 
+// Stockfish 3ce968fa. 逆数の切り上げ誤差は商で 2^-14 未満となり、
+// 除数が 2^14 未満なら整数除算と同じ結果になる。負数もゼロ方向に丸める。
+static constexpr i64 LmrScale = i64(1) << 32;
+
+inline int Search::Worker::lmr_history(int history, int depth) const {
+    ASSERT_LV3(depth > 0 && std::abs(history) < (1 << 18));
+    return int(i64(history) * lmrMultipliers[std::min(depth, 16)] / LmrScale);
+}
+
 // Reset histories, usually before a new game
 // 履歴をリセットする。通常は新しいゲームの前に実行される。
 void Search::Worker::clear() {
+
+    // SPSAで除数を変更できるので、初回の値をstaticに保持しない。
+    for (int d = 0; d <= 16; ++d)
+    {
+        const int divisor = lmr_divisor(d);
+        ASSERT_LV3(divisor > 2 && divisor < (1 << 14));
+        lmrMultipliers[d] = int((LmrScale + divisor - 1) / divisor);
+    }
 
     mainHistory.fill(-5);
     captureHistory.fill(-731);
@@ -3538,7 +3554,7 @@ moves_loop:  // When in check, search starts here
 				// (*Scaler): Generally, lower divisors scale well
 				// （*Scaler）一般に、除数が小さいほど長い持ち時間でスケールしやすい。
 
-                lmrDepth += history / lmr_divisor(depth);
+                lmrDepth += lmr_history(history, depth);
 
                 Value futilityValue =
                   ss->staticEval + 112 * lmrDepth + 86 * (ss->staticEval > alpha) + 152;
