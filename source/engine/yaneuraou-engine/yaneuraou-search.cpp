@@ -2298,26 +2298,17 @@ SYSV_ABI Value Search::Worker::search(
 #else
 	Value bestValue, value, eval, probCutBeta;
 #endif
-	// givesCheck			: moveによって王手になるのか
 	// improving			: 同じ手番の2ply前のstaticEvalより評価値が上がっているのか
 	//   このフラグを各種枝刈りのmarginの決定に用いる
 	//   cf. Tweak probcut margin with 'improving' flag : https://github.com/official-stockfish/Stockfish/commit/c5f6bd517c68e16c3ead7892e1d83a6b1bb89b69
 	//   cf. Use evaluation trend to adjust futility margin : https://github.com/official-stockfish/Stockfish/commit/65c3bb8586eba11277f8297ef0f55c121772d82c
-	// priorCapture         : 1つ前の局面は駒を取る指し手か？
 	// opponentWorsening    : 相手の状況が悪化しているかのフラグ
 
-	bool  givesCheck, improving, priorCapture, opponentWorsening;
-
-	// capture              : moveが駒を捕獲する指し手であるか。駒を取らない成りは含めない。
-    // ttCapture			: 置換表の指し手が駒を捕獲する指し手であるか
-
-	bool  capture, ttCapture;
+	bool  improving, opponentWorsening;
 
 	// priorReduction       : 1手前の局面でのreductionの量
-	// movedPiece           :  moveによって移動させる駒
 
 	int   priorReduction, staticEvalDiff;
-    Piece movedPiece;
 
 	// capturesSearched : このnodeで探索し、bestMoveに選ばれなかった捕獲手を探索順に格納する。
     // quietsSearched   : 同じ条件の駒を取らない手を格納する。駒を取らない歩成りもこちら。
@@ -2333,7 +2324,7 @@ SYSV_ABI Value Search::Worker::search(
 	//     nodeの初期化
 
     ss->inCheck        = pos.checkers();
-    priorCapture       = pos.captured_piece();
+    const bool priorCapture = pos.captured_piece();
     Color us           = pos.side_to_move();
     ss->moveCount      = 0;
     bestValue          = -VALUE_INFINITE;
@@ -2650,7 +2641,7 @@ SYSV_ABI Value Search::Worker::search(
 		→ Stockfishでcapture_stage()になっているところはそれに倣うことにした。[2023/11/05]
 	*/
 
-    ttCapture    = ttData.move && pos.capture_stage(ttData.move);
+    const bool ttCapture = ttData.move && pos.capture_stage(ttData.move);
 
     // At this point, if excluded, skip straight to step 6, static eval. However,
     // to save indentation, we list the condition in all code between here and there.
@@ -3306,7 +3297,7 @@ SYSV_ABI Value Search::Worker::search(
             if (move == excludedMove)
                 continue;
 
-            capture = pos.capture_stage(move);
+            const bool capture = pos.capture_stage(move);
             ASSERT_LV3(capture);
 
             do_move(pos, move, pos.gives_check(move), capture, *ss);
@@ -3428,14 +3419,10 @@ moves_loop:  // When in check, search starts here
         // 今回延長する残り探索深さ
         extension = 0;
 
-        // 今回捕獲する駒
-        capture    = pos.capture_stage(move);
-
-        // 今回移動させる駒(移動後の駒)
-        movedPiece = pos.moved_piece(move);
-
-        // 今回の指し手で王手になるかどうか
-        givesCheck = pos.gives_check(move);
+        // 捕獲の有無、王手の有無、移動後の駒
+        const bool  capture    = pos.capture_stage(move);
+        const bool  givesCheck = pos.gives_check(move);
+        const Piece movedPiece = pos.moved_piece(move);
 
         // Calculate new depth for this move
         // 今回の指し手に関して新しいdepth(残り探索深さ)を計算する。
@@ -4436,10 +4423,6 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
     // futilityBase		: futility pruningの基準となる値
     Value bestValue, value, futilityBase;
 
-    // givesCheck		: MovePickerから取り出した指し手で王手になるか
-    // capture          : 駒を捕獲する指し手か
-    bool givesCheck, capture;
-
     // このnodeで何手目の指し手であるか
     int moveCount;
 
@@ -4853,8 +4836,8 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
 
 		//  局面を進める前の枝刈り
 
-        givesCheck = pos.gives_check(move);
-        capture    = pos.capture_stage(move);
+        const bool givesCheck = pos.gives_check(move);
+        const bool capture = pos.capture_stage(move);
 
         moveCount++;
 
