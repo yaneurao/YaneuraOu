@@ -104,7 +104,8 @@ struct TTEntry {
     // TTエントリからデータを取り出す。TT内部のビットフィールドを
     // 外部で使用する型に変換する必要がある。
 
-    TTData read() const {
+    TTData read(u8 storedDepth) const {
+        const u8 flags = genBound8;
 #if STOCKFISH
         return TTData{Move(move16),
 #else
@@ -114,9 +115,9 @@ struct TTEntry {
 #endif
                       Value(value16),
                       Value(eval16),
-                      Depth(DEPTH_NONE + depth8),
-                      Bound((genBound8 & BOUND_MASK) >> BOUND_SHIFT),
-                      bool(genBound8 & PV_MASK)};
+                      Depth(DEPTH_NONE + storedDepth),
+                      Bound((flags & BOUND_MASK) >> BOUND_SHIFT),
+                      bool(flags & PV_MASK)};
     }
 
     // Check if the TT entry is occupied
@@ -505,19 +506,19 @@ std::tuple<bool, TTData, TTWriter> TranspositionTable::probe(const Key key, cons
 		// `read()`が完了した後、そのコピーは最終的なものですが、自己矛盾している可能性があります。
 
 #if STOCKFISH
-        if (tte[i].is_occupied())
-            return {true, tte[i].read(), TTWriter(cluster, i)};
+        if (const u8 depth = tte[i].depth8)
+            return {true, tte[i].read(depth), TTWriter(cluster, i)};
         return {false, TTData{Move::none(), VALUE_NONE, VALUE_NONE, DEPTH_NONE, BOUND_NONE, false},
                 TTWriter(cluster, i)};
 #else
         // 未使用エントリーには古いデータが残り得る。非ヒット時は常に空のTTDataを返す。
         const auto result = [&](int index, TTData data) -> std::tuple<bool, TTData, TTWriter> {
-            if (tte[index].is_occupied())
+            if (data.depth != DEPTH_NONE)
                 return {true, data, TTWriter(cluster, index)};
             return {false, TTData{Move::none(), VALUE_NONE, VALUE_NONE, DEPTH_NONE, BOUND_NONE, false},
                     TTWriter(cluster, index)};
         };
-		auto ttData = tte[i].read();
+		auto ttData = tte[i].read(tte[i].depth8);
 		if (ttData.move)
 		{
 			// TTEntryにMoveが登録されていて、それを32bit化しようとして失敗したら、
@@ -539,7 +540,7 @@ std::tuple<bool, TTData, TTWriter> TranspositionTable::probe(const Key key, cons
 	        if (((keys >> (KeyBits * j)) & KeyMask) != key21)
 	            continue;
 
-	        auto data = tte[j].read();
+	        auto data = tte[j].read(tte[j].depth8);
 	        if (data.move)
 	        {
 	            Move move = pos.to_move(data.move.to_move16());

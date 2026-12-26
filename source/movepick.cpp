@@ -3,6 +3,11 @@
 #include <cassert>
 #include <cstring>  // IWYU pragma: keep
 #include <limits>
+#include <utility>
+
+#if defined(USE_AVX2)
+    #include <immintrin.h>
+#endif
 
 #include "bitboard.h"
 #include "misc.h"
@@ -139,14 +144,26 @@ struct MoveSorter {
         }
         for (int i = 0; i < n; ++i)
         {
-            const int v = values[i];
-            Vec above = {};
+            const int v    = values[i];
+            int       rank = 0;
+
             assert(v > std::numeric_limits<int>::min());
+    #ifdef USE_AVX2
+            // Count one sign bit per comparison, including earlier moves tied with v.
+            for (int k = 0; k < CHUNKS; ++k)
+            {
+                const Vec above = Vec(vals[k] > v + Vec(index[k] < i));
+                rank += POPCNT32(_mm256_movemask_ps(reinterpret_cast<__m256>(above)));
+            }
+    #else
+            Vec above = {};
             for (int k = 0; k < CHUNKS; ++k)
                 above -= Vec(vals[k] > v + Vec(index[k] < i));
-            int rank = 0;
+
             for (int l = 0; l < LANES; ++l)
                 rank += above[l];
+    #endif
+
             dst[rank] = moves[i];
         }
     }
@@ -174,6 +191,13 @@ void partial_insertion_sort(ExtMove* begin, ExtMove* end, int limit) {
     if (end - begin <= 1)
         return;
 
+    // With two moves only the second can displace the first. Keep ties stable.
+    if (end - begin == 2)
+    {
+        if (begin[1].value >= limit && begin[0] < begin[1])
+            std::swap(begin[0], begin[1]);
+        return;
+    }
 
     ExtMove *sortedEnd = begin, *p = begin;
 
@@ -194,15 +218,29 @@ void partial_insertion_sort(ExtMove* begin, ExtMove* end, int limit) {
     // 残りの要素にはスカラー版の処理を使う。
 #elif defined(__GNUC__) && (defined(USE_SSE2) || defined(USE_NEON))
     MoveSorter sorter;
-    isize count = 0;
-    for (; p < end && count < MoveSorter::MAX_ELEMENTS; ++p)
+    isize      count = 0;
+    // Captures and evasions all qualify, so there is no partition to maintain.
+    if (limit == std::numeric_limits<int>::min())
     {
-        const bool keep = p->value >= limit;
-        sorter.values[count] = p->value;
-        sorter.moves[count] = *p;
-        *p = p[(begin + count - p) & -isize(keep)];
-        count += keep;
+        count = std::min<isize>(end - begin, MoveSorter::MAX_ELEMENTS);
+        for (isize i = 0; i < count; ++i)
+        {
+            sorter.values[i] = begin[i].value;
+            sorter.moves[i]  = begin[i];
+        }
+        p = begin + count;
     }
+    else
+        for (; p < end && count < MoveSorter::MAX_ELEMENTS; ++p)
+        {
+            const bool keep = p->value >= limit;
+
+            sorter.values[count] = p->value;
+            sorter.moves[count]  = *p;
+
+            *p = p[(begin + count - p) & -isize(keep)];
+            count += keep;
+        }
     sorter.write_sorted(begin, count);
     sortedEnd = begin + count;
 #endif
