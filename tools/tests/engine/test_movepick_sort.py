@@ -17,8 +17,12 @@ class MovePickerSortTest(unittest.TestCase):
         if platform.system() != 'Linux' or platform.machine() not in ('x86_64', 'amd64'):
             self.skipTest('requires x86-64 Linux and linker section garbage collection')
         flags = [('-DUSE_SSE2', '-msse2')]
-        if 'avx2' in Path('/proc/cpuinfo').read_text():
+        features = set(Path('/proc/cpuinfo').read_text().split())
+        if 'avx2' in features:
             flags.append(('-DUSE_AVX2', '-mavx2'))
+        if {'avx2', 'avx512f', 'avx512bw', 'avx512vl', 'avx512dq', 'bmi1', 'popcnt'} <= features:
+            flags.append(('-DUSE_AVX2', '-DUSE_AVX512', '-mavx512f', '-mavx512bw',
+                          '-mavx512vl', '-mavx512dq', '-mbmi', '-mpopcnt'))
         with tempfile.TemporaryDirectory() as tmp:
             for defines in flags:
                 binary = Path(tmp) / 'movepick_sort_test'

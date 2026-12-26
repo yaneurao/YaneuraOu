@@ -183,6 +183,128 @@ struct MoveSorter {
 #endif
 
 
+#ifdef USE_AVX512
+// Nagisa 5α の QuietRank を基に、従来と同じ閾値で全候補を選別する。
+namespace QuietRank {
+// 16手の中で距離Dのレーンを入れ替え、大きい方をマスクの立つ位置へ置く。
+template<int D, u16 Mask>
+inline __m512i compare(__m512i x) {
+    __m512i y;
+    if constexpr (D == 1) y = _mm512_shuffle_epi32(x, _MM_PERM_CDAB);
+    if constexpr (D == 2) y = _mm512_shuffle_epi32(x, _MM_PERM_BADC);
+    if constexpr (D == 4) y = _mm512_shuffle_i32x4(x, x, 0xb1);
+    if constexpr (D == 8) y = _mm512_shuffle_i32x4(x, x, 0x4e);
+    return _mm512_mask_max_epi32(_mm512_min_epi32(x, y), Mask, x, y);
+}
+
+inline __m512i merge(__m512i x) {
+    x = compare<8, 0x00ff>(x);
+    x = compare<4, 0x0f0f>(x);
+    x = compare<2, 0x3333>(x);
+    return compare<1, 0x5555>(x);
+}
+
+inline __m512i sort16(__m512i x) {
+    x = compare<1, 0x9999>(x);
+    x = compare<2, 0xc3c3>(x);
+    x = compare<1, 0xa5a5>(x);
+    x = compare<4, 0xf00f>(x);
+    x = compare<2, 0xcc33>(x);
+    return merge(compare<1, 0xaa55>(x));
+}
+
+inline void network(int* keys, int width) {
+    const auto reverse = _mm512_setr_epi32(15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0);
+    auto flip = [&](auto v) { return _mm512_permutexvar_epi32(reverse, v); };
+    auto get = [&](int i) { return _mm512_load_si512(keys + 16 * i); };
+    auto put = [&](int i, auto v) { _mm512_store_si512(keys + 16 * i, v); };
+    const int count = width / 16;
+    for (int i = 0; i < count; ++i) put(i, sort16(get(i)));
+    for (int half = 1; half < count; half *= 2) {
+        for (int lo = 0; lo < count; lo += half * 2)
+            for (int j = 0; j < half; ++j) {
+                const int a = lo + j, b = lo + half * 2 - 1 - j;
+                const auto x = get(a), y = flip(get(b));
+                put(a, _mm512_max_epi32(x, y));
+                put(b, flip(_mm512_min_epi32(x, y)));
+            }
+        for (int stride = half / 2; stride; stride /= 2)
+            for (int lo = 0; lo < count; lo += stride * 2)
+                for (int a = lo; a < lo + stride; ++a) {
+                    const auto x = get(a), y = get(a + stride);
+                    put(a, _mm512_max_epi32(x, y));
+                    put(a + stride, _mm512_min_epi32(x, y));
+                }
+        for (int i = 0; i < count; ++i) put(i, merge(get(i)));
+    }
+}
+
+// 生成順を下位10ビットに保持し、同点の手は生成順のままにする。
+// 得点が範囲外なら何も書き換えずに元の方法に戻す。
+bool sort(ExtMove* begin, ExtMove* end, int limit) {
+    constexpr int Bits = 10, Width = 1 << Bits, Ordinal = Width - 1, Bound = 1 << (31 - Bits);
+    static_assert(sizeof(ExtMove) == 8 && MAX_MOVES < Width);
+    const auto count = int(end - begin);
+    if (count <= 16 || count > MAX_MOVES) return false;
+    u64 masks[(MAX_MOVES + 63) / 64]{};
+    // x86 の ExtMove は上位32bitが符号付き得点、下位32bitが指し手。
+    const auto threshold = _mm512_set1_epi64(u64(u32(limit)) << 32);
+    const auto bias = _mm512_set1_epi64(u64(Bound) << 32);
+    const auto cap = _mm512_set1_epi64(u64(Bound) << 33);
+    auto all = _mm512_setzero_si512();
+    for (int i = 0; i < count; i += 8) {
+        const auto keep = __mmask8((1u << std::min(8, count - i)) - 1);
+        const auto row = _mm512_maskz_loadu_epi64(keep, begin + i);
+        all = _mm512_or_si512(all, _mm512_add_epi64(row, bias));
+        masks[i / 64] |= u64(_mm512_mask_cmpge_epi64_mask(keep, row, threshold)) << (i % 64);
+    }
+    // 加算で許容範囲を [0, 2*Bound) に移す。上位ビットが一つでも立てば範囲外。
+    if (_mm512_cmpge_epu64_mask(all, cap)) return false;
+
+    int passed = 0;
+    for (int i = 0; i < count; i += 64)
+        passed += _mm_popcnt_u64(masks[i / 64]);
+    // 小さい集合でも、既に調べた閾値と位置を使う。対象外の手を再走査しない。
+    if (passed <= MoveSorter::MAX_ELEMENTS) {
+        MoveSorter sorter;
+        int used = 0;
+        for (int base = 0; base < count; base += 64) {
+            auto bits = masks[base / 64];
+            while (bits) {
+                const int i = base + pop_lsb(bits);
+                sorter.insert(begin[i]);
+                begin[i] = begin[used++];
+            }
+        }
+        sorter.write_sorted(begin, used);
+        return true;
+    }
+    alignas(64) int keys[Width];
+    ExtMove selected[MAX_MOVES];
+    int used = 0;
+    // 除外した手を挿入ソートと同じ順序で末尾に残す。
+    for (int base = 0; base < count; base += 64) {
+        u64 bits = masks[base / 64];
+        while (bits) {
+            const int i = base + pop_lsb(bits);
+            auto m = begin[i];
+            if (i != used) begin[i] = begin[used];
+            selected[used] = m;
+            keys[used] = int((u32(m.value) << Bits) | u32(Ordinal - used));
+            ++used;
+        }
+    }
+    int width = 16;
+    while (width < used) width *= 2;
+    std::fill(keys + used, keys + width, std::numeric_limits<int>::min());
+    network(keys, width);
+    for (int i = 0; i < used; ++i)
+        begin[i] = selected[Ordinal - (keys[i] & Ordinal)];
+    return true;
+}
+}  // namespace QuietRank
+#endif
+
 // Sort moves in descending order up to and including a given limit.
 // The order of moves smaller than the limit is left unspecified.
 // 指し手のスコアがlimit以上のものを降順に並べる。limit未満の順序は規定しない。
@@ -198,6 +320,11 @@ void partial_insertion_sort(ExtMove* begin, ExtMove* end, int limit) {
             std::swap(begin[0], begin[1]);
         return;
     }
+
+#ifdef USE_AVX512
+    if (limit != std::numeric_limits<int>::min() && QuietRank::sort(begin, end, limit))
+        return;
+#endif
 
     ExtMove *sortedEnd = begin, *p = begin;
 
