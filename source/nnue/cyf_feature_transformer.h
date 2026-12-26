@@ -661,6 +661,9 @@ class FeatureTransformer {
     static constexpr int Regs = 8;
 #endif
     template<bool Add, class T, int Capacity, int Count>
+#if defined(USE_AVX2) && !defined(USE_AVX512) && defined(NNUE_SFNN2)
+    sf_always_inline
+#endif
     static void apply(Tile<Count>& tile, unsigned offset, const Rows<T, Capacity>& rows) {
 #if defined(USE_SSE2) && !defined(USE_AVX2) && !defined(USE_AVX512) && !defined(__wasm__)
         if constexpr (std::is_same_v<T, i8>) {
@@ -700,7 +703,7 @@ class FeatureTransformer {
     }
 
     template<bool Add, int Count, int Capacity>
-    static void apply_threat(Tile<Count>& tile, unsigned offset, const Rows<i8, Capacity>& rows) {
+    static sf_always_inline void apply_threat(Tile<Count>& tile, unsigned offset, const Rows<i8, Capacity>& rows) {
         static_assert(Count % 2 == 0);
         // Stockfish's paired widening add. Each pair sums to [-254,254],
         // so maddubs cannot saturate. Sign-extend the odd row separately.
