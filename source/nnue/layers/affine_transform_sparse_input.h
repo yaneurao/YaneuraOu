@@ -172,13 +172,14 @@ class AffineTransformSparseInput {
     // パラメーターを読み込む。既存の重みの並び替えを維持する。
     bool read_parameters(std::istream& stream) {
         read_little_endian<BiasType>(stream, biases, OutputDimensions);
-#if STOCKFISH
+
+        // Read in bulk, as reading one weight at a time is slow
+        WeightType buffer[OutputDimensions * PaddedInputDimensions];
+        read_little_endian<WeightType>(stream, buffer, OutputDimensions * PaddedInputDimensions);
+        if (stream.fail())
+            return false;
         for (IndexType i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
-            weights[get_weight_index(i)] = read_little_endian<WeightType>(stream);
-#else
-        for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
-            weights[get_weight_index(IndexType(i))] = read_little_endian<WeightType>(stream);
-#endif
+            weights[get_weight_index(i)] = buffer[i];
         return !stream.fail();
     }
 

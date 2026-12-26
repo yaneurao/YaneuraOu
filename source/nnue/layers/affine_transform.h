@@ -482,12 +482,15 @@ class AffineTransform {
     // パラメーターを読み込む。重みの並び替えと融合計算用の複製は従来どおり行う。
     bool read_parameters(std::istream& stream) {
         read_little_endian<BiasType>(stream, biases, OutputDimensions);
-#if STOCKFISH
+
+        // Read in bulk, as reading one weight at a time is slow
+        WeightType buffer[OutputDimensions * PaddedInputDimensions];
+        read_little_endian<WeightType>(stream, buffer, OutputDimensions * PaddedInputDimensions);
+        if (stream.fail())
+            return false;
         for (IndexType i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
-            weights[get_weight_index(i)] = read_little_endian<WeightType>(stream);
-#else
-        for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
-            weights[get_weight_index(IndexType(i))] = read_little_endian<WeightType>(stream);
+            weights[get_weight_index(i)] = buffer[i];
+#if !STOCKFISH
         if constexpr (kHasClippedReLUPackedWeights) {
             constexpr IndexType kDwordCount = PaddedInputDimensions / 4;
             constexpr IndexType kPerm[kDwordCount] = {
