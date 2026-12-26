@@ -45,10 +45,10 @@ void OptionsMap::setoption(std::istringstream& is) {
     while (is >> token && token != "value")
         name += (name.empty() ? "" : " ") + token;
 
-    // Read the option value (can contain spaces)
-    // オプション値を読む（空白を含む場合もある）。
-    while (is >> token)
-        value += (value.empty() ? "" : " ") + token;
+    // Read the option value (can contain spaces, which are significant in paths)
+    // パス中の連続した空白はそのまま残す。
+    std::getline(is >> std::ws, value);
+    value.erase(value.find_last_not_of(" \t\r") + 1);
 
     if (options_map.count(name))
         options_map[name] = value;

@@ -422,14 +422,19 @@ bool USIEngine::usi_cmdexec(const std::string& cmd) { // diff:ignore
         std::optional<std::filesystem::path> file;
         std::string                          filename;
 
-        if (is >> filename)
+        // Read the rest of the line, the path can contain spaces
+        if (std::getline(is >> std::ws, filename))
+        {
+            filename.erase(filename.find_last_not_of(" \t\r") + 1);
             file = path_from_utf8(filename);
+        }
 
         engine.save_network(file);
 #else
-    std::string file;
-    is >> file;
-    apply_idle([&] { engine.save_network(file); });
+        std::string file;
+        std::getline(is >> std::ws, file);
+        file.erase(file.find_last_not_of(" \t\r") + 1);
+        apply_idle([&] { engine.save_network(file); });
 #endif
     }
 

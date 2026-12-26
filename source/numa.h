@@ -832,6 +832,9 @@ class NumaConfig {
     static std::optional<NumaConfig> from_string(const std::string& s) {
         NumaConfig cfg = empty();
 
+        // 存在しないCPUへのスレッド割り当てを防ぐ。
+        const NumaConfig systemCfg = from_system(SystemNumaPolicy{}, false);
+
         NumaIndex n = 0;
         for (auto&& nodeStr : split(s, ":"))
         {
@@ -842,7 +845,8 @@ class NumaConfig {
             if (!indices.empty())
             {
                 for (auto idx : indices)
-                    if (!cfg.add_cpu_to_node(n, CpuIndex(idx)))
+                    if (!systemCfg.is_cpu_assigned(CpuIndex(idx))
+                        || !cfg.add_cpu_to_node(n, CpuIndex(idx)))
                         return std::nullopt;
 
                 n += 1;
@@ -1308,9 +1312,10 @@ class NumaConfig {
                 // メモリ枯渇を防ぐ。
                 auto cfirst = str_to_size_t(std::string(parts[0]));
                 auto clast  = str_to_size_t(std::string(parts[1]));
-                if (cfirst.has_value() && clast.has_value() && *clast - *cfirst < MaxIndices)
-                    for (usize c = *cfirst; c <= *clast; ++c)
-                        indices.emplace_back(c);
+                if (cfirst.has_value() && clast.has_value() && *cfirst <= *clast
+                    && *clast - *cfirst < MaxIndices)
+                    for (usize i = 0; i <= *clast - *cfirst; ++i)
+                        indices.emplace_back(*cfirst + i);
             }
         }
 
