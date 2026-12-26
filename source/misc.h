@@ -301,6 +301,8 @@ class ValueList {
     usize size() const { return size_; }
     // 配列のsizeをintで返す。
     int   ssize() const { return int(size_); }
+    bool  empty() const { return size_ == 0; }
+    void  clear() { size_ = 0; }
     void  push_back(const T& value) {
         assert(size_ < MaxSize);
         values_[size_++] = value;
@@ -324,6 +326,11 @@ class ValueList {
         size_ += count;
         assert(size_ <= MaxSize);
         return result;
+    }
+    void append(const T* first, const T* last) {
+        ASSERT_LV3(usize(last - first) <= MaxSize - size_);
+        std::copy(first, last, values_ + size_);
+        size_ += last - first;
     }
 
    private:
