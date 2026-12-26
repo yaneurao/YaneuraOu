@@ -631,6 +631,25 @@ class FeatureTransformer {
     static i16 minus(i16 a, i16 b) { return i16(a - b); }
     static void store(i16* p, i16 v) { *p = v; }
 #endif
+    // Stockfish 2f24354c. Match the accumulator lane type to the 16-bit adds
+    // so GCC need not keep two representations of each register alive.
+    template<int Count>
+    struct Tile {
+#if defined(__GNUC__) && defined(USE_SSE2) && !defined(__wasm__)
+        typedef u16 Lanes __attribute__((vector_size(sizeof(TileVec))));
+        struct Ref {
+            Lanes& lanes;
+            operator TileVec() const { return TileVec(lanes); }
+            void operator=(TileVec v) { lanes = Lanes(v); }
+        };
+        Lanes inner[Count];
+        Ref operator[](int i) { return {inner[i]}; }
+#else
+        TileVec inner[Count];
+        TileVec& operator[](int i) { return inner[i]; }
+#endif
+    };
+
     static constexpr int Lanes = sizeof(TileVec) / sizeof(i16);
 #if defined(USE_AVX512)
     static constexpr int Regs = HalfDimensions % 512 == 0 ? 16 :
@@ -642,7 +661,7 @@ class FeatureTransformer {
     static constexpr int Regs = 8;
 #endif
     template<bool Add, class T, int Capacity, int Count>
-    static void apply(TileVec (&tile)[Count], unsigned offset, const Rows<T, Capacity>& rows) {
+    static void apply(Tile<Count>& tile, unsigned offset, const Rows<T, Capacity>& rows) {
 #if defined(USE_SSE2) && !defined(USE_AVX2) && !defined(USE_AVX512) && !defined(__wasm__)
         if constexpr (std::is_same_v<T, i8>) {
             const auto zero = _mm_setzero_si128();
@@ -681,7 +700,7 @@ class FeatureTransformer {
     }
 
     template<bool Add, int Count, int Capacity>
-    static void apply_threat(TileVec (&tile)[Count], unsigned offset, const Rows<i8, Capacity>& rows) {
+    static void apply_threat(Tile<Count>& tile, unsigned offset, const Rows<i8, Capacity>& rows) {
         static_assert(Count % 2 == 0);
         // Stockfish's paired widening add. Each pair sums to [-254,254],
         // so maddubs cannot saturate. Sign-extend the odd row separately.
@@ -718,7 +737,7 @@ class FeatureTransformer {
                                 const RowSet& removed, unsigned start, unsigned threatStart) {
         static_assert(Width % (count * Lanes) == 0);
         for (unsigned j = 0; j < Width; j += count * Lanes) {
-            TileVec tile[count];
+            Tile<count> tile;
             for (unsigned r = 0; r < count; ++r) tile[r] = load(base + start + j + r * Lanes);
             // As in Stockfish, keep the piece count fixed across tiles.
             // Threat rows and larger piece deltas still use the variable-count path.
@@ -760,7 +779,7 @@ class FeatureTransformer {
         // Keep both Threat spans in registers. Each packed row is consumed
         // in one pass, without fetching its address again for the other half.
         static_assert(!CanPackThreat || width == count * Lanes);
-        TileVec tile[2 * count];
+        Tile<2 * count> tile;
         constexpr int half = HalfDimensions / 2;
         for (unsigned r = 0; r < 2 * count; ++r)
             tile[r] = load(base + (r / count) * half + (r % count) * Lanes);
