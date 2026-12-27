@@ -28,6 +28,28 @@ template<typename Value, typename Key = HASH_KEY, typename Hash = std::hash<Key>
          unsigned ExternalLoadEighths = 0>
 class BoundedBoardMap {
     using Bits = std::atomic<u64>;
+    // 盤面表では索引に使わないキーのbit 32～33で使用ビットを4組に分ける。
+    // 他の盤面が同じバケットにあっても、該当する組が空ならロックを省ける。
+    // 同じ組の衝突は従来どおりロック内でキー全体を照合する。
+    static constexpr unsigned planes =
+      std::is_same_v<Value, RecordList> && std::is_same_v<Key, HASH_KEY> ? 4 : 1;
+    static unsigned plane(const Key& key) {
+        if constexpr (planes > 1)
+            return (static_cast<u64>(key) >> 32) & (planes - 1);
+        return 0;
+    }
+    // 先頭ポインタの初期化判定とGCでは全組の和集合を見る。
+    u64 used(std::size_t word) const {
+        u64 bits = 0;
+        for (unsigned k = 0; k < planes; ++k)
+            bits |= occupied_[word * planes + k].load(std::memory_order_relaxed);
+        return bits;
+    }
+    // 同じ組に別の盤面が残る場合があるため、バケットが空になったときだけ消す。
+    void reset_bits(std::size_t index) {
+        for (unsigned k = 0; k < planes; ++k)
+            mark(occupied_[index / 64 * planes + k], u64(1) << (index % 64), false);
+    }
     static_assert(sizeof(Bits) == sizeof(u64) && alignof(Bits) <= BoundedArena::allocation_alignment());
     // 書き手は区画ロックで直列化されているため、atomicな読み書きだけでよい。
     static void mark(Bits& word, u64 mask, bool set) {
@@ -61,13 +83,13 @@ class BoundedBoardMap {
                 reciprocal_ = UINT64_MAX / bucket_count_ + 1;
         // 大きな固定表は使用中のバケットだけを初期化・走査する。空きバケットの
         // ポインタは未初期化なので、必ずビットを確認してから参照する。
-        // ビット列も同じarenaから確保し、64bit版で表の予算の約1/1024を使う。
+        // ビット列も同じarenaから確保し、128バイトに1バケットなら1組あたり予算の約1/1024。
         const auto words = fixed && bucket_count_ >= 4096 ? (bucket_count_ + 63) / 64 : 0;
         // 使用ビット列自体も64ワード単位で初回書き込み時に初期化する。
         // 末尾も1区画分確保し、未使用の末尾ビットは常に0に保つ。
         const auto groups = (words + 63) / 64;
         const auto flags = (groups + 63) / 64;
-        const auto bytes = (flags + groups * 64) * sizeof(u64);
+        const auto bytes = (flags + groups * 64 * planes) * sizeof(u64);
         auto* storage = static_cast<unsigned char*>(arena_->allocate(bytes + bucket_count_ * sizeof(Node*)));
         if (!storage) {
             bucket_count_ = 0;
@@ -99,7 +121,7 @@ class BoundedBoardMap {
     void prefetch_slot(const Key& key) const {
         if (!fixed_ || !occupied_) return;
         const auto i = bucket(key);
-        prefetch(&occupied_[i / 64]);
+        prefetch(&occupied_[i / 64 * planes + plane(key)]);
         prefetch(&buckets_[i]);
     }
 
@@ -109,7 +131,7 @@ class BoundedBoardMap {
         if (!fixed_ || !occupied_) return false;
         const auto i = bucket(key);
         if (!initialized(i / 4096)
-            || !(occupied_[i / 64].load(std::memory_order_acquire) & (u64(1) << (i % 64))))
+            || !(occupied_[i / 64 * planes + plane(key)].load(std::memory_order_acquire) & (u64(1) << (i % 64))))
             return true;
         // 区画ロックを取る間に固定配列の該当スロットを先読みする。
         // GCで先頭ノードは変わり得るため、ここではポインタ値を読み出さない。
@@ -173,14 +195,14 @@ class BoundedBoardMap {
             return nullptr;
         Node* node = ::new (memory) Node(key, first, std::forward<Args>(args)...);
         ::new (static_cast<void*>(&buckets_[index])) Node*(node);
-        if (occupied_ && !first) {
+        if (occupied_ && (planes > 1 || !first)) {
             const auto group = index / 4096;
             if (!initialized(group)) {
-                for (std::size_t j = 0; j < 64; ++j)
-                    ::new (static_cast<void*>(&occupied_[group * 64 + j])) Bits(0);
+                for (std::size_t j = 0; j < 64 * planes; ++j)
+                    ::new (static_cast<void*>(&occupied_[group * 64 * planes + j])) Bits(0);
                 mark(initialized_[group / 64], u64(1) << (group % 64), true);
             }
-            mark(occupied_[index / 64], u64(1) << (index % 64), true);
+            mark(occupied_[index / 64 * planes + plane(key)], u64(1) << (index % 64), true);
         }
         ++size_;
         if (!fixed_) maybe_expand();
@@ -200,7 +222,7 @@ class BoundedBoardMap {
             {
                 *link = node->next;
                 destroy(node);
-                if (occupied_ && !buckets_[index]) mark(occupied_[index / 64], u64(1) << (index % 64), false);
+                if (occupied_ && !buckets_[index]) reset_bits(index);
                 return true;
             }
             link = &node->next;
@@ -234,7 +256,7 @@ class BoundedBoardMap {
                 else
                     link = &node->next;
             }
-            if (occupied_ && !buckets_[i]) mark(occupied_[i / 64], u64(1) << (i % 64), false);
+            if (occupied_ && !buckets_[i]) reset_bits(i);
             return false;
         });
         if constexpr (std::is_same_v<Value, RecordList>)
@@ -293,7 +315,7 @@ class BoundedBoardMap {
         return initialized_[group / 64].load(std::memory_order_acquire) & (u64(1) << (group % 64));
     }
     Node* head(std::size_t i) const {
-        if (occupied_ && (!initialized(i / 4096) || !(occupied_[i / 64].load(std::memory_order_relaxed) & (u64(1) << (i % 64)))))
+        if (occupied_ && (!initialized(i / 4096) || !(used(i / 64) & (u64(1) << (i % 64)))))
             return nullptr;
         return buckets_[i];
     }
@@ -304,7 +326,7 @@ class BoundedBoardMap {
             for (std::size_t base = 0; base < bucket_count_; base += 4096) {
                 if (!initialized(base / 4096)) continue;
                 for (std::size_t j = 0; j < 64; ++j) {
-                    auto bits = occupied_[base / 64 + j].load(std::memory_order_relaxed);
+                    auto bits = used(base / 64 + j);
                     // 局面表のGCでは区画ロック中に使用中の全バケットを走査する。
                     // 64個分の使用ビットを使い、各先頭ノードの記録と末尾のnextを
                     // 先読みする。未使用のスロットは未初期化なので参照しない。

@@ -937,6 +937,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS board-key index rehash preserves records and pointers", ok);
         }
         {
+            BoundedArena arena(1024 * 1024);
+            BoundedBoardMap<RecordList, HASH_KEY, BoardSignatureHash> map(&arena, 4097, true);
+            // 同一バケットで異なる使用ビット、同じ使用ビットの両方を衝突させる。
+            const HASH_KEY a(4096), b((u64(3) << 32) | 4096), c((u64(7) << 32) | 4096);
+            bool ok = map.get_or_create(a) && !map.definitely_empty(a) && map.definitely_empty(b);
+            auto* second = map.get_or_create(b);
+            ok &= second && map.get_or_create(c) && !map.definitely_empty(b) && !map.definitely_empty(c);
+            ok &= map.erase(c) && !map.definitely_empty(b) && map.find(b) == second;
+            map.erase_if([&](const RecordList& list) { return &list != second; });
+            ok &= map.size() == 1 && !map.find(a) && map.find(b) == second && !map.definitely_empty(b);
+            map.clear();
+            ok &= map.definitely_empty(a) && map.definitely_empty(b);
+            ok &= map.get_or_create(b) && !map.definitely_empty(b) && map.definitely_empty(a);
+            tester.test("GPS board occupancy tags survive collisions, GC and reuse", ok);
+        }
+        {
             std::mutex mutex;
             std::atomic<std::size_t> used{0};
             BoundedArena arena(1024 * 1024, &used);
