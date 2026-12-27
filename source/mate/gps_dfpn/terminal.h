@@ -43,17 +43,34 @@ inline bool set_attack_leaf(const Position& pos, const CheckMoves& checks, Recor
 
 // 受方の玉に王手があり、全応手がない場合だけNoEscapeを確定する。
 // 直前の歩打ちによる打歩詰めへの変換は呼び出し側が行う。
-inline bool set_defense_leaf(const Position& pos, const EscapeMoves& escapes, Record& record) {
+inline void set_no_escape(const Position& pos, Record& record) {
+    ASSERT_LV3(pos.checkers());
     const Color defense = pos.side_to_move();
     assert(record.stands[defense] == pos.hand_of(defense)
            && record.stands[~defense] == pos.hand_of(~defense));
-    if (!escapes.in_check || !escapes.moves.empty())
-        return false;
     Hand pieces = HAND_ZERO;
     if (!unblockable_check(pos))
         pieces = add_monopolized_pieces(pieces, record.stands[~defense], record.stands[defense]);
     record.set_proof_pieces(pieces);
     record.proof_disproof = ProofDisproof::no_escape();
+}
+
+inline bool set_defense_leaf(const Position& pos, const EscapeMoves& escapes, Record& record) {
+    if (!escapes.in_check || !escapes.moves.empty())
+        return false;
+    set_no_escape(pos, record);
+    return true;
+}
+
+// rshogi の checked_mate_1ply と同様、応手の有無だけを調べる。
+// LEGAL_ALL と同じく不成も生成し、最初の合法手で検査を打ち切る。
+inline bool verify_no_escape(const Position& pos, Record& record) {
+    if (!pos.checkers())
+        return false;
+    for (Move move : MoveList<EVASIONS_ALL>(pos))
+        if (pos.legal(move))
+            return false;
+    set_no_escape(pos, record);
     return true;
 }
 

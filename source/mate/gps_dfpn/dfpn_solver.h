@@ -1518,8 +1518,7 @@ class BasicDfpnSolver {
                 {
                     pos.do_move(mate);
                     Record child(pos.hand_of(BLACK), pos.hand_of(WHITE));
-                    const auto escapes = generate_escape_moves(pos);
-                    const bool verified = set_defense_leaf(pos, escapes, child);
+                    const bool verified = verify_no_escape(pos, child);
                     pos.undo_move(mate);
                     if (stopped())
                         return {DfpnStatus::Stopped, parent};
@@ -1960,9 +1959,8 @@ class BasicDfpnSolver {
             return {DfpnStatus::DepthLimit, empty};
         if (short_search_.depth_frontier_refutation && depth == depth_limit_) {
             add_nodes(1);
-            const auto escapes = generate_escape_moves(pos);
-            if (!escapes.in_check) return {DfpnStatus::Unsupported, empty};
-            if (!set_defense_leaf(pos, escapes, empty)) {
+            if (!pos.checkers()) return {DfpnStatus::Unsupported, empty};
+            if (!verify_no_escape(pos, empty)) {
                 empty.set_disproof_pieces(HAND_ZERO);
                 empty.proof_disproof = ProofDisproof::no_checkmate();
             }

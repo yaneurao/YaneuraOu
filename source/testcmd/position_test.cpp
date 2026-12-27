@@ -7066,6 +7066,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         using Mate::GpsDfpn::generate_escape_moves;
         pos_init("4k4/9/9/9/4r4/9/9/9/4K4 b G 1");
+        const auto verifyLeaf = [&pos](bool expected) {
+            using namespace Mate::GpsDfpn;
+            Record full(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            Record quick = full;
+            return set_defense_leaf(pos, generate_escape_moves(pos), full) == expected
+                && verify_no_escape(pos, quick) == expected
+                && quick.proof_disproof == full.proof_disproof
+                && (!expected || quick.proof_pieces() == full.proof_pieces());
+        };
+        tester.test("GPS quick verification finds an escape", verifyLeaf(false));
         auto gpsEscape = generate_escape_moves(pos);
         tester.test("GPS escape includes interposition", gpsEscape.in_check
                     && std::find(gpsEscape.moves.begin(), gpsEscape.moves.end(),
@@ -7106,6 +7116,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             tester.test("GPS packed proof hand counts stay within each piece field", ok);
         }
+        tester.test("GPS quick verification confirms adjacent mate", verifyLeaf(true));
         Record adjacent(pos.hand_of(BLACK), pos.hand_of(WHITE));
         tester.test("GPS adjacent mate needs no monopolized proof pieces",
                     unblockable_check(pos) && set_defense_leaf(pos, gpsEscape, adjacent)
@@ -7113,11 +7124,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && adjacent.proof_pieces() == HAND_ZERO);
         pos_init("3lkl3/3p1p3/9/9/4R4/9/9/9/4K4 w G 1");
         gpsEscape = generate_escape_moves(pos);
+        tester.test("GPS quick verification preserves distant proof pieces", verifyLeaf(true));
         Record distant(pos.hand_of(BLACK), pos.hand_of(WHITE));
         tester.test("GPS distant mate records monopolized proof pieces",
                     !unblockable_check(pos) && set_defense_leaf(pos, gpsEscape, distant)
                     && distant.proof_pieces() == pos.hand_of(BLACK));
         pos_init("4k4/9/9/9/9/9/9/9/4K4 b g 1");
+        tester.test("GPS quick verification rejects non-check", verifyLeaf(false));
         Record noCheck(pos.hand_of(BLACK), pos.hand_of(WHITE));
         auto gpsChecks = generate_check_moves(pos);
         tester.test("GPS no-check leaf records defender pieces",
