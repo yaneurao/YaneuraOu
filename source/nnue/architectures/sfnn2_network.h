@@ -3,6 +3,7 @@
 
 #include "../nnue_common.h"
 #include "../nnz_helper.h"
+#include "../sfnn2_feature_transform.h"
 
 #include <algorithm>
 #include <array>
@@ -198,8 +199,7 @@ struct Sfnn2Network {
 #endif
                                 ) const {
         auto& b = *reinterpret_cast<Buffer*>(buffer);
-        auto* a1 = b.concat;
-        auto* a2 = b.concat + Hidden1Dims * 2;
+
 #if defined(USE_AVX512)
         if constexpr (SupportsNnz)
             if (nnz) propagate_first_avx512_nnz(input, b.h1, *nnz);
@@ -222,6 +222,42 @@ struct Sfnn2Network {
             }
             b.h1[i] = checked(value);
         }
+        return finish(b);
+    }
+
+#if defined(USE_AVX512) && defined(USE_VNNI)
+    static constexpr bool SupportsDirectFT =
+      SupportsNnz && InputDims == 1536 && Hidden2Dims == 64;
+
+    // FTの出力64バイトをレジスタに保ち、4バイトずつ第1層で消費する。
+    // packedW1 は読み込み時に sfnn2_transform のレーン順に配置済み。
+    const OutputType* propagate_direct(const i16* us, const i16* them, char* buffer) const {
+        static_assert(SupportsDirectFT && PackedFirstStride == 64);
+        auto& b = *reinterpret_cast<Buffer*>(buffer);
+        __m512i sums[4]{};
+        for (IndexType p = 0; p < 2; ++p) {
+            const auto* a = p ? them : us;
+            for (IndexType j = 0; j < InputDims / 2; j += 64) {
+                const auto x = sfnn2_transform(a + j, a + j + InputDims / 2);
+                const auto* weights = packedW1.data() + (p * InputDims / 2 + j) * Hidden1Dims;
+                UNROLLED_FOR (int k = 0; k < 16; ++k) {
+                    const auto v = _mm512_permutexvar_epi32(_mm512_set1_epi32(k), x);
+                    const auto w = _mm512_loadu_si512(weights + PackedFirstStride * k);
+                    SIMD::m512_add_dpbusd_epi32(sums[k % 4], v, w);
+                }
+            }
+        }
+        const auto sum = _mm512_add_epi32(_mm512_add_epi32(sums[0], sums[1]),
+                                         _mm512_add_epi32(sums[2], sums[3]));
+        checked_add_store(sum, b1.data(), b.h1);
+        return finish(b);
+    }
+#endif
+
+  private:
+    const OutputType* finish(Buffer& b) const {
+        auto* a1 = b.concat;
+        auto* a2 = b.concat + Hidden1Dims * 2;
         // On plain AVX2, retaining packed first-layer activations and
         // pre-permuting later weights averaged 1,140,874 versus 1,147,304
         // NPS on c8a (bench 1024 1, five alternating pairs after warmup,
@@ -263,7 +299,6 @@ struct Sfnn2Network {
         return &b.output;
     }
 
-  private:
 #if defined(USE_AVX512) || defined(USE_AVX2)
     // Map canonical row-major file indices to the packed four-input layout,
     // as in Stockfish's get_weight_index_scrambled().

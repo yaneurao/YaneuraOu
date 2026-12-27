@@ -243,6 +243,19 @@ void check_forward(std::mt19937& rng, int trials) {
                     assert(indices[count++] == j);
             assert(nnz.count == count);
             assert(*net.propagate(packed.data(), buffer, &nnz) == expected);
+#if defined(USE_VNNI)
+            if constexpr (decltype(net)::SupportsDirectFT) {
+                // Recover accumulator pairs whose clipped product gives x exactly.
+                alignas(64) i16 acc[2][Width];
+                for (int p = 0; p < 2; ++p)
+                    for (int j = 0; j < Width / 2; ++j) {
+                        const int value = x[p * Width / 2 + j];
+                        acc[p][j] = 255;
+                        acc[p][Width / 2 + j] = i16((value * 512 + 254) / 255);
+                    }
+                assert(*net.propagate_direct(acc[0], acc[1], buffer) == expected);
+            }
+#endif
         }
 #endif
     }

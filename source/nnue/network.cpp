@@ -1226,9 +1226,19 @@ bool Network::read_parameters(std::istream& stream, std::string& netDescription)
 #if defined(NNUE_SFNN2) && defined(NNUE_CYF) && !defined(NNUE_SFNN2_GENERIC) && (defined(USE_AVX512) || defined(USE_AVX2))
         const NetworkArchitecture::OutputType* output;
         if constexpr (NetworkArchitecture::SupportsNnz) {
-            NNZInfo<NetworkArchitecture::NnzDimensions> nnz;
-            network.featureTransformer.transform(pos, transformed_features, refresh, state, refreshTable, nnz);
-            output = network.network[bucket].propagate(transformed_features, buffer, &nnz);
+#if defined(USE_AVX512) && defined(USE_VNNI) && defined(NNUE_CYF_SYMDEDUP)
+            if constexpr (NetworkArchitecture::SupportsDirectFT) {
+                network.featureTransformer.ensure_accumulator(pos, refresh, state, refreshTable);
+                const Color stm = pos.side_to_move();
+                output = network.network[bucket].propagate_direct(
+                    state->accumulation[stm][0], state->accumulation[~stm][0], buffer);
+            } else
+#endif
+            {
+                NNZInfo<NetworkArchitecture::NnzDimensions> nnz;
+                network.featureTransformer.transform(pos, transformed_features, refresh, state, refreshTable, nnz);
+                output = network.network[bucket].propagate(transformed_features, buffer, &nnz);
+            }
         } else {
             network.featureTransformer.transform(pos, transformed_features, refresh, state, refreshTable);
             output = network.network[bucket].propagate(transformed_features, buffer);
