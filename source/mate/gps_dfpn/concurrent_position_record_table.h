@@ -199,6 +199,13 @@ class ConcurrentPositionRecordTable {
         return false;
     }
 
+    void prefetch_slot(const HASH_KEY& board, Color attacker) const {
+        if (!valid(attacker)) return;
+        const auto& shard = shard_for(board, attacker);
+        if (const auto* t = shard.published[attacker].load(std::memory_order_acquire))
+            t->prefetch_slot(board);
+    }
+
     Record probe(const Position& pos, Color attacker) const {
         // 子局面と同じく、区画のロック中に記録と持駒優越の有無を取得する。
         // 保存手の合法性検査は手元の局面と取得済みの記録だけで行える。
@@ -634,6 +641,7 @@ class SharedPositionRecordView {
         depth_limit_ = depth_limit;
         exact_hands_ = exact_hands;
     }
+    void prefetch_slot(const HASH_KEY& board) const { table_.prefetch_slot(board, attacker_); }
     bool depth_scoped() const { return root_ != nullptr; }
     int remaining(const Position& pos) const {
         if (!root_ || &pos != root_ || depth_limit_ < 0 || depth_limit_ >= MAX_PLY) return -1;

@@ -95,6 +95,14 @@ class BoundedBoardMap {
     BoundedBoardMap(const BoundedBoardMap&) = delete;
     BoundedBoardMap& operator=(const BoundedBoardMap&) = delete;
 
+    // 固定配列のアドレスだけを使う。ロック外では先頭ポインタを読まない。
+    void prefetch_slot(const Key& key) const {
+        if (!fixed_ || !occupied_) return;
+        const auto i = bucket(key);
+        prefetch(&occupied_[i / 64]);
+        prefetch(&buckets_[i]);
+    }
+
     // 固定表はGC中もバケット数とビット列のアドレスが不変。
     // ロック外では空判定だけを行い、ノードの参照はロック取得後にやり直す。
     bool definitely_empty(const Key& key) const {

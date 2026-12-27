@@ -26,6 +26,36 @@ inline std::optional<PredecessorKey> child_key_without_move(const Position& pos,
                          pos.side_to_move(), move, pos.piece_on(move.to_sq()));
 }
 
+// rshogi の子展開と同様、照会前に複数のバケットをまとめて先読みする。
+// 現在の展開でだけ使う。候補が多い場合やキーを作れない場合は逐次照会に戻す。
+class ChildProbeKeys {
+   public:
+    template<typename Records, typename Moves, typename Solved>
+    void prepare(const Position& pos, const Records& records, const Moves& moves, const Solved& solved) {
+        ready_ = false;
+        if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
+            if (!records.parallel_enabled() || records.depth_scoped()
+                || moves.size() < 2 || moves.size() > keys_.size()) return;
+            for (std::size_t i = 0; i < moves.size(); ++i) {
+                if (solved.test(i)) continue;
+                const auto key = child_key_without_move(pos, moves[i]);
+                if (!key) return;
+                keys_[i] = *key;
+            }
+            for (std::size_t i = 0; i < moves.size(); ++i)
+                if (!solved.test(i)) records.prefetch_slot(keys_[i].board);
+            ready_ = true;
+        }
+    }
+
+    // 解決済みの子のキーは作っていない。実際に照会する子にだけ使う。
+    const PredecessorKey* get(std::size_t i) const { return ready_ ? &keys_[i] : nullptr; }
+
+   private:
+    std::array<PredecessorKey, 16> keys_;
+    bool ready_ = false;
+};
+
 // キーは呼び出し側で保持し、照会結果をそのまま子の Record に初期化する。
 template<typename Records>
 inline Record probe_child_record(const Position& pos, const PredecessorKey& key,

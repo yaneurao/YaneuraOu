@@ -100,7 +100,8 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
                                                       std::optional<std::uint8_t>* liberty_mask_cache = nullptr,
                                                       bool skip_resolved_path = false,
                                                       EffectCountCache* effect_cache = nullptr,
-                                                      bool native_order = false) {
+                                                      bool native_order = false,
+                                                      const PredecessorKey* prepared = nullptr) {
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
     assert(pos.legal(move) && pos.gives_check(move));
     const Color attack = pos.side_to_move();
@@ -113,7 +114,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
         return result;
 
     if constexpr (supports_child_key_probe<Records>)
-        if (auto key = child_key_without_move(pos, move))
+        if (auto key = prepared ? std::optional<PredecessorKey>(*prepared) : child_key_without_move(pos, move))
         {
             // 局面表の照会中に経路表のバケット先頭を先読みする。
             first = paths.prefetch_bucket_head(key->board);

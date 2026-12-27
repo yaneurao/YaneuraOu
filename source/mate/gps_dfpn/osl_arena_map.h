@@ -45,6 +45,9 @@ class OslArenaMap {
         if (arena) fixed_.emplace(arena, bucket_limit, true);
         else map_.emplace();
     }
+    void prefetch_slot(const HASH_KEY& key) const {
+        if (fixed_) fixed_->prefetch_slot(key);
+    }
     bool definitely_empty(const HASH_KEY& key) const {
         return fixed_ && fixed_->definitely_empty(key);
     }

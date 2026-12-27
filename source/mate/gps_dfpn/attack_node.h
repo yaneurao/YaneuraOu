@@ -373,6 +373,8 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
     node.children.reserve(moves.size());
     std::optional<std::uint8_t> liberty_mask;
     EffectCountCache effect_cache;
+    ChildProbeKeys keys;
+    if (!history) keys.prepare(pos, records, moves, node.record.solved);
     std::uint64_t frontier_sum = 0, frontier_count = 0;
     for (std::size_t i = 0; i < moves.size(); ++i)
     {
@@ -385,7 +387,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
         // 局面表の照会結果で直接初期化する。空の optional への代入では
         // 子ごとに記録と経路の移し替えと一時オブジェクトの破棄が残る。
         auto child = history ? std::optional<AttackChild>{}
-                             : probe_attack_child(pos, move, records, paths, &liberty_mask, true, &effect_cache, native_order);
+                             : probe_attack_child(pos, move, records, paths, &liberty_mask, true, &effect_cache, native_order, keys.get(i));
         if (history)
         {
             auto probed = probe_history_attack_child(pos, move, remaining - 1, *history, &liberty_mask);

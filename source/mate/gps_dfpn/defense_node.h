@@ -246,7 +246,8 @@ template<typename Records>
 inline bool append_defense_child(Position& pos, const Records& records, const PathTable& paths,
                                  const PathEncoding& path, DefenseNode& node, Move move, std::size_t i,
                                  HistorySearchContext* history, int remaining, bool adjudicate_fourfold,
-                                 bool defer_terminal, bool postpone_loop = false) {
+                                 bool defer_terminal, bool postpone_loop = false,
+                                 const PredecessorKey* prepared = nullptr) {
 #if !defined(GPS_DFPN_TRACE_COMPARE)
     (void) defer_terminal;
 #endif
@@ -266,7 +267,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
     }
     // 攻方と同じく、局面表の照会結果で直接初期化して記録の移し替えを省く。
     // 履歴付きの場合は下の履歴表だけを照会する。
-    auto child = history ? DefenseChild{} : probe_defense_child(pos, move, records, paths, true);
+    auto child = history ? DefenseChild{} : probe_defense_child(pos, move, records, paths, true, prepared);
     if (history)
     {
         auto probed = probe_history_defense_child(pos, move, remaining - 1, *history);
@@ -516,9 +517,11 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
             node.children.push_back({moves[i], {}, node.record.solved.test(i)});
         return node;
     }
+    ChildProbeKeys keys;
+    if (!history) keys.prepare(pos, records, moves, node.record.solved);
     for (std::size_t i = 0; i < moves.size(); ++i)
         if (!append_defense_child(pos, records, paths, path, node, moves[i], i, history, remaining,
-                                  adjudicate_fourfold, defer_terminal))
+                                  adjudicate_fourfold, defer_terminal, false, keys.get(i)))
             return node;
     return node;
 }

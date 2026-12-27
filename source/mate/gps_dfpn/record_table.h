@@ -79,6 +79,7 @@ class RecordTable {
         return success;
     }
 
+    void prefetch_slot(const HASH_KEY& key) const { bounded_.prefetch_slot(key); }
     bool definitely_empty(const HASH_KEY& board) const { return bounded_.definitely_empty(board); }
 
     Record probe(const HASH_KEY& board, Hand black, Hand white, bool* dominance_hit = nullptr) const {

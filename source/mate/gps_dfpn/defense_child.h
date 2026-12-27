@@ -26,11 +26,12 @@ struct DefenseChild {
 // skip_mate_pathは詰みの子を親側で直ちに解決済みにする呼び出し元だけが指定する。
 template<typename Records>
 inline DefenseChild probe_defense_child(Position& pos, Move move, const Records& records,
-                                        const PathTable& paths, bool skip_mate_path = false) {
+                                        const PathTable& paths, bool skip_mate_path = false,
+                                        const PredecessorKey* prepared = nullptr) {
     assert(pos.checkers() && move.is_ok() && move.moved_after_piece() != NO_PIECE);
     assert(pos.legal(move));
     if constexpr (supports_child_key_probe<Records>)
-        if (auto key = child_key_without_move(pos, move))
+        if (auto key = prepared ? std::optional<PredecessorKey>(*prepared) : child_key_without_move(pos, move))
         {
             // 攻方と同様、局面表の照会と保存手の検証中に経路表の先頭を先読みする。
             const auto first = paths.prefetch_bucket_head(key->board);

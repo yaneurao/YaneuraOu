@@ -8919,6 +8919,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto key = child_key_without_move(pos, checkingDrop);
             const auto keyed = key ? probe_child_record(pos, *key, view, dominanceHit) : Record{};
             const auto child = probe_attack_child(pos, checkingDrop, view, gpsPaths);
+            ChildProbeKeys batch;
+            Record parent;
+            parent.solved.set(0);
+            const std::array<Move, 2> candidates{Move::none(), checkingDrop};
+            batch.prepare(pos, view, candidates, parent.solved);
+            const auto* prepared = batch.get(1);
+            const auto prefetched = probe_attack_child(pos, checkingDrop, view, gpsPaths, nullptr,
+                                                       false, nullptr, false, prepared);
+            tester.test("GPS prefetched child key retains move validation",
+                        prepared && key && prepared->board == key->board && prepared->stands == key->stands
+                        && prepared->turn == key->turn && prefetched && child
+                        && prefetched->record.proof_disproof == child->record.proof_disproof
+                        && prefetched->record.best_move == Move::none());
+            SharedPositionRecordView scoped(table, BLACK);
+            scoped.set_depth_scope(pos, 3);
+            ChildProbeKeys depthKeys;
+            depthKeys.prepare(pos, scoped, candidates, parent.solved);
+            tester.test("GPS depth-scoped probes skip shared prefetch", !depthKeys.get(1));
             tester.test("GPS shared child key rejects special stored move",
                         stored && key && keyed.best_move == Move::null()
                         && direct.best_move == Move::none() && child && firstChild
