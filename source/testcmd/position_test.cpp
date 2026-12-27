@@ -1378,8 +1378,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                    && added && initial.working_threads == 2 && initial.solved.test(65) && initial.dag_moves.test(70);
             initial.solved.reset();
             initial.dag_moves.reset();
-            tester.test("GPS working insertion preserves other workers and owns both extended masks",
-                        ok && list.probe_exact(HAND_ZERO, HAND_ZERO, read) && read.working_threads == 3
+            tester.test("GPS new registration ignores stale workers and copies extended masks",
+                        ok && list.probe_exact(HAND_ZERO, HAND_ZERO, read) && read.working_threads == 1
                         && read.solved.test(65) && read.dag_moves.test(70));
         }
         {
@@ -1407,6 +1407,39 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             table.clear();
             ok = ok && table.size() == 0 && arena.used() == 0;
             tester.test("GPS single-shard position table retains records across synchronization changes", ok);
+        }
+        {
+            // 他の担当が離れた後にGCが記録を削除し、照会済みの値で再登録する場合。
+            BoundedArena arena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true);
+            const HASH_KEY board(0x1234);
+            Record snapshot, read;
+            bool ok = table.set_working(board, BLACK, HAND_ZERO, HAND_ZERO, 0, true)
+                   && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, snapshot)
+                   && snapshot.working_threads == 1
+                   && table.set_working(board, BLACK, HAND_ZERO, HAND_ZERO, 0, false)
+                   && table.collect(1) == 1;
+            {
+                ConcurrentPositionRecordTable::WorkingGuard guard(table, board, BLACK, HAND_ZERO, HAND_ZERO, 31, &snapshot);
+                ok = ok && guard.active() && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+                     && read.working_threads == (std::uint32_t(1) << 31);
+            }
+            tester.test("GPS registration after GC drops stale worker",
+                        ok && !table.has_working() && table.collect(1) == 1);
+
+            // 担当登録を経ずに保存する場合も、照会時の担当を復元しない。
+            snapshot.solved.set(65);
+            ok = table.store(board, BLACK, snapshot)
+              && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+              && !read.working_threads && read.solved.test(65) && table.collect(1) == 1;
+            tester.test("GPS direct store after GC drops stale worker", ok);
+
+            // 手数別の表では入力と出力が同じ場合も検査する。
+            ok = table.store_depth(board, 2, BLACK, snapshot, 31, &snapshot)
+              && !snapshot.working_threads && snapshot.solved.test(65)
+              && table.probe_exact_depth(board, 2, BLACK, HAND_ZERO, HAND_ZERO, read)
+              && !read.working_threads && read.solved.test(65) && table.collect(1) == 1;
+            tester.test("GPS depth store ignores stale workers on insertion", ok);
         }
         {
             BoundedArena arena(8 * 1024 * 1024);

@@ -147,11 +147,14 @@ bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t 
         if (stored) *stored = std::move(merged);
         return true;
     }
-    if (!stored && !leaving) return insert_new(value, arena, inserted, batch);
-    Record merged(value);
-    merged.working_threads &= ~leaving;
-    if (!insert_new(merged, arena, inserted, batch)) return false;
-    if (stored) *stored = std::move(merged);
+    // 担当はロック中の表だけが管理する。新規挿入では照会時の担当を
+    // 引き継がない。保存先が入力と同じ場合も、挿入成功後にだけ更新する。
+    if (!insert_new(value, arena, inserted, batch)) return false;
+    (*begin()).working_threads = 0;
+    if (stored) {
+        if (stored != &value) *stored = value;
+        stored->working_threads = 0;
+    }
     return true;
 }
 
@@ -177,7 +180,9 @@ bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool wor
         return false;
     // 拡張マスクを一時 Record に複製せず、表に直接格納してから担当ビットを立てる。
     if (!insert_new(*initial, arena, inserted, batch)) return false;
-    (*begin()).working_threads |= bit;
+    // GCで照会時の記録が消えた場合、initialの担当はすでに離れている。
+    // 新規記録に古い担当を復活させると以後GCが回収できない。
+    (*begin()).working_threads = bit;
     return true;
 }
 
