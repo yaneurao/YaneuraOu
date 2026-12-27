@@ -537,6 +537,9 @@ class FeatureTransformer {
         Rows<PieceWeight, 40 + (CanPackThreat ? 2 : 0)> piece;
         Rows<i8, 38 * 8 + 2> extra;
     };
+#if defined(USE_AVX512) && defined(NNUE_CYF_SYMDEDUP)
+    sf_always_inline
+#endif
     void record_edge(RowSet& set, const Context& ctx, Square from, Square to, unsigned pair) const {
         const auto& table = threat_table();
         const auto f = ctx.squares[from], t = ctx.squares[to];
