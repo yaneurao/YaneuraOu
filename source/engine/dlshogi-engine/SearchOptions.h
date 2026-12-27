@@ -61,6 +61,9 @@ struct SearchOptions {
     // 勝率を評価値に変換するとき、対数オッズにそのまま掛ける係数。
     float eval_coef = 285;
 
+    // Softmax_Temperature is specified in hundredths.
+    int softmax_temperature = 174;
+
     // 決着つかずで引き分けとなる手数
     // エンジンオプションの"MaxMovesToDraw"の値。
     // ※　"MaxMovesToDraw"が0(手数による引き分けなし)のときは、この変数には
@@ -82,7 +85,8 @@ struct SearchOptions {
 
 #if defined(ENABLE_NN_CACHE)
 	// NN推論結果cacheの最大局面数。0なら無効。
-	size_t dnn_cache_size = 100000;
+	static constexpr int default_dnn_cache_size = 1000000;
+	size_t dnn_cache_size = default_dnn_cache_size;
 #endif
 
     // エンジンオプションの"MultiPV"の値。
@@ -91,6 +95,9 @@ struct SearchOptions {
     // デバッグ用のメッセージの出力を行うかのフラグ。
     // エンジンオプションの"DebugMessage"の値。
     bool debug_message = false;
+
+    // Optional CUDA Graph path; enable only for batch-independent models.
+    bool use_cuda_graph = false;
 
     // (歩の不成、敵陣2段目の香の不成など)全合法手を生成するのか。
     bool generate_all_legal_moves = false;

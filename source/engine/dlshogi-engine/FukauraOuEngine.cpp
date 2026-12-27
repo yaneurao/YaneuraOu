@@ -270,9 +270,17 @@ void FukauraOuEngine::init_gpu() {
         return;
     }
 
+    std::string model_fingerprint;
+    if (!Eval::dlshogi::NN::fingerprint_model_file(model_path.u8string(), model_fingerprint))
+    {
+        sync_cout << "info string Error! : cannot read model file for fingerprint: " << model_path << sync_endl;
+        disable_search_threads();
+        return;
+    }
+
     // UCT探索に加え、終了条件を監視するスレッドを1本用意する。
     resize_search_threads(totalThreadNum + 1);
-    searcher.InitGPU(model_path.u8string(), model_architecture, thread_settings, dnn_batch_size);
+    searcher.InitGPU(model_path.u8string(), model_architecture, thread_settings, dnn_batch_size, model_fingerprint);
 }
 
 

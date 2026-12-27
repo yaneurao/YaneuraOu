@@ -4,6 +4,8 @@
 
 #if defined(YANEURAOU_ENGINE_DEEP) && defined (TENSOR_RT)
 
+#include <array>
+#include <fstream>
 #include <regex>
 #include <vector>
 #include "unpack.cuh"
@@ -37,7 +39,7 @@ namespace {
 		}
 		void log(Severity severity, const char* msg) noexcept
 		{
-			if (severity == Severity::kINTERNAL_ERROR) {
+			if (severity <= Severity::kERROR) {
 				std::cerr << error_type(severity) << msg << std::endl;
 			}
 		}
@@ -85,6 +87,17 @@ namespace Eval::dlshogi
 		NN_Output_Value* y2_dev = nullptr;
 		cudaStream_t stream = nullptr;
 		InferUniquePtr<nvinfer1::IExecutionContext> context;
+		struct GraphState {
+			InferUniquePtr<nvinfer1::IExecutionContext> context;
+			cudaGraphExec_t executable = nullptr;
+		};
+		std::array<std::unique_ptr<GraphState>, 5> graphs;
+		std::array<bool, 5> graph_unavailable{};
+#if NV_TENSORRT_MAJOR >= 10
+		void* device_workspace = nullptr;
+		int64_t device_workspace_size = 0;
+#endif
+		int profile_index = 0;
 	};
 
 	NNTensorRT::NNTensorRT() = default;
@@ -99,6 +112,8 @@ namespace Eval::dlshogi
 	{
 		this->gpu_id = gpu_id;
 		this->max_batch_size = max_batch_size;
+		if (model_fingerprint.empty() && !fingerprint_model_file(model_path, model_fingerprint))
+			return Tools::ResultCode::SomeError;
 
 		set_device(gpu_id);
 
@@ -117,11 +132,15 @@ namespace Eval::dlshogi
 		for (auto& slot : slots)
 		{
 			if (slot->stream)
-			{
 				checkCudaErrors(cudaStreamSynchronize(slot->stream));
-				checkCudaErrors(cudaStreamDestroy(slot->stream));
-			}
+			release_graphs(slot.get());
 			slot->context.reset();
+#if NV_TENSORRT_MAJOR >= 10
+			if (slot->device_workspace) checkCudaErrors(cudaFree(slot->device_workspace));
+			slot->device_workspace = nullptr;
+#endif
+			if (slot->stream)
+				checkCudaErrors(cudaStreamDestroy(slot->stream));
 			checkCudaErrors(cudaFree(slot->p1_dev));
 			checkCudaErrors(cudaFree(slot->p2_dev));
 			checkCudaErrors(cudaFree(slot->x1_dev));
@@ -217,6 +236,47 @@ namespace Eval::dlshogi
 		if (builder->platformHasFastFp16())
 		{
 			config->setFlag(nvinfer1::BuilderFlag::kFP16);
+
+#if !defined(ENABLE_RYFAMATE_PATCH)
+			// The exported Gokaku-style RMSNorm explicitly computes its square,
+			// mean and reciprocal in FP32. TensorRT otherwise chooses FP16 for
+			// these layers and can produce substantially incorrect evaluations.
+			bool has_rms_norm = false;
+			for (int i = 0; i < network->getNbLayers(); ++i) {
+				const auto* layer = network->getLayer(i);
+				const std::string name = layer->getName() ? layer->getName() : "";
+				if (name.find("/norm") != std::string::npos &&
+				    layer->getType() == nvinfer1::LayerType::kREDUCE)
+					has_rms_norm = true;
+			}
+			if (has_rms_norm) {
+				auto ends_with = [](const std::string& name, const char* suffix) {
+					const std::string ending(suffix);
+					return name.size() >= ending.size()
+					    && name.compare(name.size() - ending.size(), ending.size(), ending) == 0;
+				};
+				int precise_layers = 0;
+				for (int i = 0; i < network->getNbLayers(); ++i) {
+					auto* layer = network->getLayer(i);
+					const std::string name = layer->getName() ? layer->getName() : "";
+					const auto type = layer->getType();
+					const bool norm = name.find("/norm") != std::string::npos;
+					const bool norm_arithmetic = norm &&
+					    (ends_with(name, "/Mul") || ends_with(name, "/Add") || ends_with(name, "/Div"));
+					const bool reduction = ends_with(name, "/ReduceMean") && type == nvinfer1::LayerType::kREDUCE;
+					const bool square_root = ends_with(name, "/Sqrt") && type == nvinfer1::LayerType::kUNARY;
+					const bool softmax = ends_with(name, "/Softmax") && type == nvinfer1::LayerType::kSOFTMAX;
+					if ((norm_arithmetic && type == nvinfer1::LayerType::kELEMENTWISE)
+					    || reduction || square_root || softmax) {
+						layer->setPrecision(nvinfer1::DataType::kFLOAT);
+						++precise_layers;
+					}
+				}
+				config->setFlag(nvinfer1::BuilderFlag::kOBEY_PRECISION_CONSTRAINTS);
+				sync_cout << "info string TensorRT: RMSNorm/softmax FP32 precision constraints, layers = "
+				          << precise_layers << sync_endl;
+			}
+#endif
 		}
 
 #if defined(TRT_NN_FP16)
@@ -290,7 +350,7 @@ namespace Eval::dlshogi
 			profile->setDimensions("input2", nvinfer1::OptProfileSelector::kMAX, nvinfer1::Dims4(max_batch_size, dims2[1], dims2[2], dims2[3]));
 			config->addOptimizationProfile(profile);
 		}
-		config->setMemoryPoolLimit(nvinfer1::MemoryPoolType::kWORKSPACE, 64_MiB);
+		config->setMemoryPoolLimit(nvinfer1::MemoryPoolType::kWORKSPACE, 512_MiB);
 
 		// TensorRT 8 より nvinfer1::IBuilder::buildSerializedNetwork() が追加され、 nvinfer1::IBuilder::buildEngineWithConfig() は非推奨となった。
 		// nvinfer1::IBuilder::buildEngineWithConfig() は TensorRT 10.0 にて削除される見込み。
@@ -347,24 +407,43 @@ namespace Eval::dlshogi
 				// std::regex_replace(std::string(pciBusId), std::regex("[^A-Za-z0-9._-]"), std::string("_")) + "." +
 				std::to_string(max_batch_size) + "." +
 				"profiles" + std::to_string(profile_count) + "." +
-				"TRT" + std::to_string(getInferLibVersion()) + "." +
+				"TRT" + std::to_string(getInferLibVersion()) + ".ws512." +
+#if defined(ENABLE_RYFAMATE_PATCH)
+				"ryfamate." +
+#else
+				"rms32v1." +
+#endif
 #if defined(TRT_NN_FP16)
 				"FP16." +
 #endif
 			"serialized";
 
 		sync_cout << "info string serialized filename = " << serialized_filename << sync_endl;
+		// Existing plans are valid only for the exact ONNX bytes that produced them.
+		// A legacy cache without a fingerprint is rebuilt once.
+		const std::string metadata_filename = serialized_filename.substr(0, serialized_filename.size() - std::string("serialized").size()) + "modelhash";
+		std::ifstream metadata(path_from_utf8(metadata_filename), std::ios::binary);
+		std::string cached_fingerprint;
+		std::getline(metadata, cached_fingerprint);
+		metadata.close();
+		const bool may_use_external_data = model_may_use_external_data(model_fingerprint);
+		const bool fingerprint_matches = !may_use_external_data && !model_fingerprint.empty() && cached_fingerprint == model_fingerprint;
+		if (may_use_external_data)
+			sync_cout << "info string ONNX may use external data; TensorRT cache reuse is disabled" << sync_endl;
+		else if (!fingerprint_matches) {
+			std::error_code ec;
+			if (std::filesystem::exists(path_from_utf8(serialized_filename), ec))
+				sync_cout << "info string TensorRT cache fingerprint missing or changed; rebuilding" << sync_endl;
+		}
 
 		//std::ifstream seriarizedFile(serialized_filename, std::ios::binary);
 		// →　遅いのでReadFileToMemory()を用いる。これで一発で読み込める。
 
 		std::unique_ptr<u8[]> modelPtr;
 		size_t modelSize = 0;
-		auto result = SystemIO::ReadFileToMemory(serialized_filename, [&](size_t size) {
+		if (fingerprint_matches && SystemIO::ReadFileToMemory(serialized_filename, [&](size_t size) {
 			modelPtr = make_unique<u8[]>(size); modelSize = size; return modelPtr.get();
-		});
-
-		if (result.is_ok())
+		}).is_ok())
 		{
 			auto runtime = InferUniquePtr<nvinfer1::IRuntime>(nvinfer1::createInferRuntime(gLogger));
 			infer_engine = InferUniquePtr<nvinfer1::ICudaEngine>(runtime->deserializeCudaEngine(modelPtr.get(), modelSize));
@@ -382,6 +461,9 @@ namespace Eval::dlshogi
 			sync_cout << "info string TensorRT : build the model file." << sync_endl;
 
 			build(filename);
+			std::string fingerprint_after_build;
+			if (!fingerprint_model_file(filename, fingerprint_after_build) || fingerprint_after_build != model_fingerprint)
+				FatalError("TensorRT model changed while building; retry with a stable model file");
 
 			// serializing a model
 			auto serializedEngine = InferUniquePtr<nvinfer1::IHostMemory>(infer_engine->serialize());
@@ -397,10 +479,18 @@ namespace Eval::dlshogi
 				return Tools::ResultCode::FileOpenError;
 			}
 			engineFile.write(static_cast<char*>(serializedEngine->data()), serializedEngine->size());
+			engineFile.close();
 			if (engineFile.fail())
 			{
 				//throw std::runtime_error("Cannot open engine file");
 				return Tools::ResultCode::FileOpenError;
+			}
+			if (!may_use_external_data) {
+				std::ofstream metadata_out(path_from_utf8(metadata_filename), std::ios::binary | std::ios::trunc);
+				metadata_out << model_fingerprint << '\n';
+				metadata_out.close();
+				if (metadata_out.fail())
+					sync_cout << "info string Warning! Cannot write TensorRT cache fingerprint: " << metadata_filename << sync_endl;
 			}
 		}
 
@@ -419,6 +509,9 @@ namespace Eval::dlshogi
 			          << sync_endl;
 			return Tools::ResultCode::SomeError;
 		}
+		std::string fingerprint_after_load;
+		if (!fingerprint_model_file(filename, fingerprint_after_load) || fingerprint_after_load != model_fingerprint)
+			FatalError("TensorRT model changed while loading; retry with a stable model file");
 
 		return Tools::ResultCode::Ok;
 	}
@@ -439,6 +532,7 @@ namespace Eval::dlshogi
 			FatalError("NNTensorRT::create_slot() : invalid profile_index");
 
 		auto slot = std::unique_ptr<InferenceSlot>(new InferenceSlot());
+		slot->profile_index = profile_index;
 		checkCudaErrors(cudaMalloc((void**)&slot->p1_dev, sizeof(PType)            * packed_input1_byte_count(max_batch_size)));
 		checkCudaErrors(cudaMalloc((void**)&slot->p2_dev, sizeof(PType)            * packed_input2_byte_count(max_batch_size)));
 		checkCudaErrors(cudaMalloc((void**)&slot->x1_dev, sizeof(DType)            * input1_element_count(max_batch_size)));
@@ -447,7 +541,21 @@ namespace Eval::dlshogi
 		checkCudaErrors(cudaMalloc((void**)&slot->y2_dev, sizeof(NN_Output_Value)  * max_batch_size));
 		checkCudaErrors(cudaStreamCreateWithFlags(&slot->stream, cudaStreamNonBlocking));
 
+#if NV_TENSORRT_MAJOR >= 10
+		// A slot runs at most one context at a time and synchronizes after each
+		// forward. Its normal and Graph contexts may share this allocation.
+		slot->device_workspace_size = infer_engine->getDeviceMemorySizeForProfileV2(profile_index);
+		if (slot->device_workspace_size < 0)
+			FatalError("NNTensorRT::create_slot() : invalid workspace size");
+		if (slot->device_workspace_size > 0)
+			checkCudaErrors(cudaMalloc(&slot->device_workspace, static_cast<size_t>(slot->device_workspace_size)));
+		slot->context = InferUniquePtr<nvinfer1::IExecutionContext>(
+		  infer_engine->createExecutionContext(nvinfer1::ExecutionContextAllocationStrategy::kUSER_MANAGED));
+		if (slot->context)
+			slot->context->setDeviceMemoryV2(slot->device_workspace, slot->device_workspace_size);
+#else
 		slot->context = InferUniquePtr<nvinfer1::IExecutionContext>(infer_engine->createExecutionContext());
+#endif
 		if (!slot->context)
 			FatalError("NNTensorRT::create_slot() : createExecutionContext");
 
@@ -461,6 +569,89 @@ namespace Eval::dlshogi
 			FatalError("NNTensorRT::create_slot() : setTensorAddress");
 
 		return slot;
+	}
+
+	void NNTensorRT::release_graphs(InferenceSlot* slot)
+	{
+		for (auto& graph : slot->graphs) {
+			if (graph && graph->executable)
+				checkCudaErrors(cudaGraphExecDestroy(graph->executable));
+			graph.reset();
+		}
+		slot->graph_unavailable.fill(false);
+	}
+
+	void NNTensorRT::set_cuda_graph_enabled(bool enabled)
+	{
+		std::lock_guard<std::mutex> lock(slots_mutex);
+		if (cuda_graph_enabled && !enabled) {
+			set_device(gpu_id);
+			for (auto& slot : slots) {
+				checkCudaErrors(cudaStreamSynchronize(slot->stream));
+				release_graphs(slot.get());
+			}
+		}
+		cuda_graph_enabled = enabled;
+	}
+
+	// One context per captured shape keeps its shape and TensorRT state stable.
+	// Called only by the worker owning this slot, or during isready warmup.
+	bool NNTensorRT::prepare_graph(InferenceSlot* slot, int padded_batch)
+	{
+		const int index = padded_batch == 16 ? 0 : padded_batch == 32 ? 1 : padded_batch == 48 ? 2 : padded_batch == 64 ? 3 : 4;
+		if (slot->graphs[index]) return true;
+		if (slot->graph_unavailable[index]) return false;
+		auto graph = std::make_unique<InferenceSlot::GraphState>();
+		auto fail = [&]() {
+			// Disable this shape for this slot and use the normal TensorRT path.
+			slot->graph_unavailable[index] = true;
+			(void)cudaGetLastError();
+			checkCudaErrors(cudaStreamSynchronize(slot->stream));
+			if (graph->executable) (void)cudaGraphExecDestroy(graph->executable);
+			sync_cout << "info string TensorRT CUDA Graph unavailable for batch "
+			          << padded_batch << "; using normal inference" << sync_endl;
+			return false;
+		};
+#if NV_TENSORRT_MAJOR >= 10
+		graph->context = InferUniquePtr<nvinfer1::IExecutionContext>(
+		  infer_engine->createExecutionContext(nvinfer1::ExecutionContextAllocationStrategy::kUSER_MANAGED));
+		if (graph->context)
+			graph->context->setDeviceMemoryV2(slot->device_workspace, slot->device_workspace_size);
+#else
+		graph->context = InferUniquePtr<nvinfer1::IExecutionContext>(infer_engine->createExecutionContext());
+#endif
+		if (!graph->context || !graph->context->setOptimizationProfileAsync(slot->profile_index, slot->stream)
+		    || !graph->context->setTensorAddress("input1", slot->x1_dev)
+		    || !graph->context->setTensorAddress("input2", slot->x2_dev)
+		    || !graph->context->setTensorAddress("output_policy", slot->y1_dev)
+		    || !graph->context->setTensorAddress("output_value", slot->y2_dev))
+			return fail();
+		auto dims1 = inputDims1, dims2 = inputDims2;
+		dims1.d[0] = padded_batch;
+		dims2.d[0] = padded_batch;
+		if (!graph->context->setInputShape("input1", dims1)
+		    || !graph->context->setInputShape("input2", dims2)
+		    || !graph->context->enqueueV3(slot->stream))
+			return fail();
+		checkCudaErrors(cudaStreamSynchronize(slot->stream));
+		if (cudaStreamBeginCapture(slot->stream, cudaStreamCaptureModeThreadLocal) != cudaSuccess)
+			return fail();
+		const bool enqueued = graph->context->enqueueV3(slot->stream);
+		cudaGraph_t captured = nullptr;
+		const cudaError_t capture_status = cudaStreamEndCapture(slot->stream, &captured);
+		if (!enqueued || capture_status != cudaSuccess || !captured) {
+			if (captured) (void)cudaGraphDestroy(captured);
+			return fail();
+		}
+#if CUDART_VERSION >= 12000
+		const cudaError_t instantiate_status = cudaGraphInstantiate(&graph->executable, captured, 0);
+#else
+		const cudaError_t instantiate_status = cudaGraphInstantiate(&graph->executable, captured, nullptr, nullptr, 0);
+#endif
+		(void)cudaGraphDestroy(captured);
+		if (instantiate_status != cudaSuccess) return fail();
+		slot->graphs[index] = std::move(graph);
+		return true;
 	}
 
 	void NNTensorRT::prepare_slots(int slot_count)
@@ -509,16 +700,34 @@ namespace Eval::dlshogi
 		checkCudaErrors(cudaMemcpyAsync(slot->x2_dev, x2, sizeof(DType) * input2_element_count(batch_size), cudaMemcpyHostToDevice, slot->stream));
 #endif
 
-		auto dims1 = inputDims1;
-		auto dims2 = inputDims2;
-		dims1.d[0] = batch_size;
-		dims2.d[0] = batch_size;
-		if (!slot->context->setInputShape("input1", dims1)
-			|| !slot->context->setInputShape("input2", dims2))
-			FatalError("NNTensorRT::forward_impl() : setInputShape");
-
-		const bool status = slot->context->enqueueV3(slot->stream);
-		ASSERT_LV3(status);
+		// Padding is opt-in: it assumes samples do not interact within a batch.
+		const int padded_batch = !cuda_graph_enabled ? 0 : batch_size >= 241 && batch_size <= 256 ? 256
+		                       : batch_size >= 8 && batch_size <= 64
+		                       ? (batch_size <= 16 ? 16 : batch_size <= 32 ? 32 : batch_size <= 48 ? 48 : 64) : 0;
+		const int graph_index = padded_batch == 16 ? 0 : padded_batch == 32 ? 1 : padded_batch == 48 ? 2 : padded_batch == 64 ? 3 : 4;
+		bool graph_launched = false;
+		if (padded_batch && padded_batch <= max_batch_size
+		    && !slot->graph_unavailable[graph_index]) {
+			const size_t tail1 = input1_element_count(padded_batch) - input1_element_count(batch_size);
+			const size_t tail2 = input2_element_count(padded_batch) - input2_element_count(batch_size);
+			checkCudaErrors(cudaMemsetAsync(slot->x1_dev + input1_element_count(batch_size), 0, sizeof(DType) * tail1, slot->stream));
+			checkCudaErrors(cudaMemsetAsync(slot->x2_dev + input2_element_count(batch_size), 0, sizeof(DType) * tail2, slot->stream));
+			if (prepare_graph(slot, padded_batch)) {
+				checkCudaErrors(cudaGraphLaunch(slot->graphs[graph_index]->executable, slot->stream));
+				graph_launched = true;
+			}
+		}
+		if (!graph_launched) {
+			auto dims1 = inputDims1;
+			auto dims2 = inputDims2;
+			dims1.d[0] = batch_size;
+			dims2.d[0] = batch_size;
+			if (!slot->context->setInputShape("input1", dims1)
+			    || !slot->context->setInputShape("input2", dims2))
+				FatalError("NNTensorRT::forward_impl() : setInputShape");
+			if (!slot->context->enqueueV3(slot->stream))
+				FatalError("NNTensorRT::forward_impl() : enqueueV3");
+		}
 		checkCudaErrors(cudaMemcpyAsync(y1, slot->y1_dev, sizeof(NN_Output_Policy) * batch_size, cudaMemcpyDeviceToHost, slot->stream));
 		checkCudaErrors(cudaMemcpyAsync(y2, slot->y2_dev, sizeof(NN_Output_Value ) * batch_size, cudaMemcpyDeviceToHost, slot->stream));
 		checkCudaErrors(cudaStreamSynchronize(slot->stream));

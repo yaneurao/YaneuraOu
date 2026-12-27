@@ -92,7 +92,8 @@ namespace dlshogi {
 		// model_architecture : 読み込むmodelの入力特徴量仕様
 		// thread_settings    : 各GPU用のスレッド数
         void InitGPU(const std::string& model_path, const std::string& model_architecture,
-                     std::vector<int> thread_settings, int policy_value_batch_maxsize);
+                     std::vector<int> thread_settings, int policy_value_batch_maxsize,
+                     const std::string& model_fingerprint = {});
 
 		// 対局開始時に呼び出されるハンドラ
 		void NewGame();
@@ -269,6 +270,9 @@ namespace dlshogi {
 
 		// 前回のInitGPU時のthread_settings
         std::vector<int>          last_thread_settings;
+		std::string last_model_fingerprint;
+		std::string last_model_architecture;
+		int last_softmax_temperature = -1;
 
 		// ノードのlockに使うmutex
 		MutexPool node_mutexes;

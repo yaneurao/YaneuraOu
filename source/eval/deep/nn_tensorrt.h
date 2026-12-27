@@ -72,6 +72,7 @@ namespace Eval::dlshogi
 		virtual void set_profile_count(int profile_count);
 		virtual int slot_capacity() const;
 		virtual void prepare_slots(int slot_count);
+		virtual void set_cuda_graph_enabled(bool enabled);
 
 		// 使用可能なデバイス数を取得する。
 		static int get_device_count();
@@ -89,6 +90,8 @@ namespace Eval::dlshogi
 
 		// ↑で確保されたメモリを開放する。
 		void release();
+		void release_graphs(InferenceSlot* slot);
+		bool prepare_graph(InferenceSlot* slot, int padded_batch);
 
 		// モデルファイルの読み込み。load()から呼び出される。内部的に用いる。
 		Tools::Result load_model(const std::string& model_path);
@@ -97,6 +100,7 @@ namespace Eval::dlshogi
 		int gpu_id;
 		int max_batch_size;
 		int profile_count = 1;
+		bool cuda_graph_enabled = false;
 
 		// build,forwardで必要
 		u32 unpack_size1;

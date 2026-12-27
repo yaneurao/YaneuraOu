@@ -39,12 +39,18 @@ namespace Eval::dlshogi {
 
 		// TensorRTのoptimization profile数を指定する。対応しない実装では無視する。
 		virtual void set_profile_count(int profile_count) { (void)profile_count; }
+		void set_model_fingerprint(const std::string& fingerprint) { model_fingerprint = fingerprint; }
+		static bool fingerprint_model_file(const std::string& model_path, std::string& fingerprint);
+		static bool model_may_use_external_data(const std::string& fingerprint);
 
 		// 確保済みの推論slot数。
 		virtual int slot_capacity() const { return 1; }
 
 		// 指定数の推論slotを準備する。対応しない実装では何もしない。
 		virtual void prepare_slots(int slot_count) { (void)slot_count; }
+
+		// Optional CUDA Graph inference; other backends ignore this.
+		virtual void set_cuda_graph_enabled(bool enabled) { (void)enabled; }
 
 		// 使用可能なデバイス数を取得する。
 		static int get_device_count();
@@ -54,10 +60,13 @@ namespace Eval::dlshogi {
 		virtual void set_device(int gpu_id) {};
 
 		// モデルファイル名を渡すとそれに応じたNN派生クラスをbuildして返してくれる。デザパタで言うところのbuilder。
-		static std::shared_ptr<NN> build_nn(const std::string& model_path, int gpu_id, int batch_size, int profile_count = 1);
+		static std::shared_ptr<NN> build_nn(const std::string& model_path, int gpu_id, int batch_size, int profile_count = 1, const std::string& fingerprint = {});
 
 		// 派生クラス側のデストラクタ呼び出されてほしいのでこれ用意しとく。
 		virtual ~NN() {}
+
+	protected:
+		std::string model_fingerprint;
 	};
 
 } // namespace Eval::dlshogi

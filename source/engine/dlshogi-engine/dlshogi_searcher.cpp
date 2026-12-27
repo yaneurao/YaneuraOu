@@ -38,13 +38,27 @@ DlshogiSearcher::~DlshogiSearcher() { FinalizeUctSearch(); }
 // "isready"に対して呼び出される。
 // スレッド生成後に、詰将棋探索系の初期化もここで行う。
 void DlshogiSearcher::InitGPU(const std::string& model_path, const std::string& model_architecture,
-                              std::vector<int> thread_settings, int policy_value_batch_maxsize)
+                              std::vector<int> thread_settings, int policy_value_batch_maxsize,
+                              const std::string& model_fingerprint)
 {
 	// 直接呼び出された場合も、従来どおりスレッド数0を受け付けない。
 	if (std::accumulate(thread_settings.begin(), thread_settings.end(), 0) == 0)
 	{
 		sync_cout << "info string Error! : total threads = 0 " << sync_endl;
 		return;
+	}
+
+	// A tree contains evaluations from the previous model and cannot be reused
+	// after its contents or feature architecture changes.
+	if (last_model_fingerprint != model_fingerprint || last_model_architecture != model_architecture
+	    || last_softmax_temperature != search_options.softmax_temperature
+	    || NN::model_may_use_external_data(model_fingerprint)) {
+		if (tree)
+			sync_cout << "info string Model, feature architecture or softmax temperature changed; clearing UCT tree" << sync_endl;
+		tree.reset();
+		last_model_fingerprint = model_fingerprint;
+		last_model_architecture = model_architecture;
+		last_softmax_temperature = search_options.softmax_temperature;
 	}
 
 	// GPUごとのスレッド設定が変わった場合、探索グループを作り直す。
@@ -65,7 +79,8 @@ void DlshogiSearcher::InitGPU(const std::string& model_path, const std::string& 
 	for (size_t i = 0; i < search_groups_size ; i++)
 		if (thread_settings[i] > 0)
 			search_groups[i].Initialize(model_path, model_architecture,
-			                            thread_settings[i],/* gpu_id = */int(i), policy_value_batch_maxsize);
+			                            thread_settings[i],/* gpu_id = */int(i), policy_value_batch_maxsize,
+			                            search_options.use_cuda_graph, model_fingerprint);
 
 	sync_cout << "info string All model files have been loaded. " << time.elapsed() << "ms." << sync_endl;
 
@@ -298,6 +313,17 @@ Move DlshogiSearcher::UctSearchGenmove(Position&                pos,
                                        const std::string&       game_root_sfen,
                                        const std::vector<Move>& moves,
                                        Move&                    ponderMove) {
+
+    // A setoption may be followed by go without another isready. Cached policy
+    // and tree priors were normalized with the previous temperature.
+    if (last_softmax_temperature != search_options.softmax_temperature) {
+        tree = std::make_unique<NodeTree>(gc.get());
+#if defined(ENABLE_NN_CACHE)
+        SetDnnCacheSize(search_options.dnn_cache_size);
+#endif
+        last_softmax_temperature = search_options.softmax_temperature;
+        sync_cout << "info string Softmax temperature changed; clearing UCT tree and NN cache" << sync_endl;
+    }
 
 	// 詰み探索スレッドの停止フラグの初期化
     for (auto& searcher : pv_mate_searchers)

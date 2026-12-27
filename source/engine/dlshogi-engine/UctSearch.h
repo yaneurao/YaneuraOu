@@ -31,6 +31,7 @@ class UctSearcherGroup
 {
 public:
 	UctSearcherGroup() :  threads(0) , gpu_id(-1) , policy_value_batch_maxsize(0){}
+	~UctSearcherGroup();
 
 	// 初期化
 	// "isready"に対して呼び出される。
@@ -41,7 +42,8 @@ public:
 	//   gpu_id                     : このインスタンスに紐付けられているGPU ID
 	//   policy_value_batch_maxsize : このインスタンスが生成したスレッドがNNのforward()を呼び出す時のbatchsize
 	void Initialize(const std::string& model_path, const std::string& model_architecture,
-	                const int new_thread, const int gpu_id, const int policy_value_batch_maxsize);
+	                const int new_thread, const int gpu_id, const int policy_value_batch_maxsize,
+	                bool enable_cuda_graph, const std::string& model_fingerprint);
 
 	// ニューラルネットのforward() (順方向の伝播 = 推論)を呼び出す。
 	void nn_forward(const int slot_id, const int batch_size, PType* p1, PType* p2, NN_Input1* x1, NN_Input2* x2, NN_Output_Policy* y1, NN_Output_Value* y2)
@@ -61,9 +63,7 @@ public:
 
 	// 各探索スレッドは探索開始時に(nn_forward()の呼び出しまでに)、この関数を呼び出してスレッドとGPUとを紐付けないといけない。
 	void set_device() { nn->set_device(gpu_id); }
-
-	// 同一デバイスのスレッド間でバッチ収集を直列化する。
-	std::unique_lock<std::mutex> acquire_gather_lock() { return std::unique_lock<std::mutex>(mutex_gather); }
+	bool cuda_graph_enabled() const { return use_cuda_graph; }
 
 	// やねうら王では、スレッドの生成～解体はThreadクラスが行うので、これらはコメントアウト。
 
@@ -112,6 +112,7 @@ private:
 
 	// ニューラルネット
 	std::shared_ptr<Eval::dlshogi::NN> nn;
+	bool use_cuda_graph = false;
 
 	// このインスタンスが生成したスレッドがNNのforward()を呼び出す時のbatchsize
 	// Initialize()で引数として渡される。
@@ -119,7 +120,6 @@ private:
 
 	// ↑のnnにアクセスする時のmutex
 	std::mutex mutex_gpu;
-	std::mutex mutex_gather;
 
 	// --- やねうら王独自拡張
 
@@ -129,6 +129,7 @@ private:
 
 	// nnが保持している入力特徴量仕様。
 	std::string model_architecture;
+	std::string model_fingerprint;
 };
 
 #if defined(ENABLE_NN_CACHE)
@@ -167,6 +168,7 @@ struct NodeVisitor {
 struct BatchElement {
 	Node*	node;       // どのNodeに対するEvalNode()なのか。
 	Color	color;      // その時の手番
+	int inference_row; // Same-position entries in a batch share one inference row.
 
 #if defined(USE_POLICY_BOOK)
 	HASH_KEY key;       // この局面のhash key
@@ -203,12 +205,19 @@ public:
 
 		packed_features1 = grp->gpu_memalloc<PType>(packed_input1_byte_count(policy_value_batch_maxsize));
 		packed_features2 = grp->gpu_memalloc<PType>(packed_input2_byte_count(policy_value_batch_maxsize));
+#if defined(UNPACK_CUDA)
+		// TensorRT expands packed inputs on the GPU; no expanded host buffers are needed.
+		features1 = nullptr;
+		features2 = nullptr;
+#else
 		features1 = grp->gpu_memalloc<NN_Input1>(input1_element_count(policy_value_batch_maxsize));
 		features2 = grp->gpu_memalloc<NN_Input2>(input2_element_count(policy_value_batch_maxsize));
+#endif
 		y1        = grp->gpu_memalloc<NN_Output_Policy>(policy_value_batch_maxsize);
 		y2        = grp->gpu_memalloc<NN_Output_Value >(policy_value_batch_maxsize);
 
 		policy_value_batch = new BatchElement[policy_value_batch_maxsize];
+		inference_keys.reserve(policy_value_batch_maxsize);
 
 #ifdef MAKE_BOOK
 		policy_value_book_key = new HASH_KEY[policy_value_batch_maxsize];
@@ -234,12 +243,12 @@ public:
 	}
 
 	~UctSearcher() {
-		if (features1) // move counstructorによって解体後でないことをチェック
+		if (packed_features1) // move constructorによって解体後でないことをチェック
 		{
 			grp->gpu_memfree<PType           >(packed_features1);
 			grp->gpu_memfree<PType           >(packed_features2);
-			grp->gpu_memfree<NN_Input1       >(features1);
-			grp->gpu_memfree<NN_Input2       >(features2);
+			if (features1) grp->gpu_memfree<NN_Input1>(features1);
+			if (features2) grp->gpu_memfree<NN_Input2>(features2);
 			grp->gpu_memfree<NN_Output_Policy>(y1);
 			grp->gpu_memfree<NN_Output_Value >(y2);
 
@@ -334,6 +343,7 @@ private:
 	// EvalNode()ごとにどのNodeとColorから呼び出されたのかを記録しておく配列
 	// NNから返し値がもらえた時に、ここに記録されているNodeについて、その情報を更新する。
 	BatchElement* policy_value_batch;
+	std::vector<HASH_KEY> inference_keys;
 
 #ifdef MAKE_BOOK
 	HASH_KEY* policy_value_book_key;

@@ -1,6 +1,7 @@
 ﻿#include "unit_test.h"
 
 #include <algorithm>
+#include <cmath>
 #include <initializer_list>
 #include <iostream>
 #include <limits>
@@ -14,6 +15,17 @@
 #include "../book/book.h"
 #include "../tt.h"
 #include "../extra/generic_thread.h"
+
+#if defined(YANEURAOU_ENGINE_DEEP)
+#include "../engine/dlshogi-engine/SearchOptions.h"
+#include "../eval/deep/nn_types.h"
+#endif
+
+#if defined(YANEURAOU_ENGINE_DEEP) && defined(ENABLE_NN_CACHE)
+#include "../engine/dlshogi-engine/PolicyValueCache.h"
+#include <atomic>
+#include <thread>
+#endif
 
 using namespace std;
 namespace YaneuraOu {
@@ -296,6 +308,86 @@ static void test_usi(UnitTester& tester, [[maybe_unused]] IEngine& engine) {
 		// --- 各classに対するUnitTest
 
 		tester.engine = &engine;
+
+#if defined(YANEURAOU_ENGINE_DEEP)
+        tester.run([](UnitTester& tester, IEngine& engine) {
+            auto section = tester.section("Deep search options");
+            const int saved_temperature = engine.get_options().count("Softmax_Temperature")
+                                          ? int(engine.get_options()["Softmax_Temperature"]) : 174;
+            dlshogi::SearchOptions search_options;
+            OptionsMap options;
+            search_options.add_options(options);
+#if defined(ENABLE_NN_CACHE)
+            tester.test("NN cache default matches the advertised option",
+                        search_options.dnn_cache_size == 1000000
+                        && int(options["DNN_Cache_Size"]) == 1000000);
+#endif
+            std::vector<float> defaults{0.0f, 1.74f};
+            Eval::dlshogi::softmax_temperature_with_normalize(defaults);
+            const float expected = 1.0f / (1.0f + std::exp(-1.0f));
+            tester.test("advertised default 174 is applied", search_options.softmax_temperature == 174
+                        && std::abs(defaults[1] - expected) < 1e-6f);
+            std::istringstream command("name Softmax_Temperature value 100");
+            options.setoption(command);
+            std::vector<float> changed{0.0f, 1.0f};
+            Eval::dlshogi::softmax_temperature_with_normalize(changed);
+            tester.test("setoption updates the effective temperature", search_options.softmax_temperature == 100
+                        && std::abs(changed[1] - expected) < 1e-6f);
+            Eval::dlshogi::set_softmax_temperature(saved_temperature / 100.0f);
+        });
+#endif
+
+#if defined(YANEURAOU_ENGINE_DEEP) && defined(ENABLE_NN_CACHE)
+        tester.run([](UnitTester& tester, IEngine&) {
+            auto section = tester.section("PolicyValueCache");
+            dlshogi::PolicyValueCache cache;
+            std::vector<HASH_KEY> keys;
+            for (u64 i = 0; keys.size() < 512; ++i) {
+                HASH_KEY key(i);
+                if ((std::hash<HASH_KEY>{}(key) & 255) == 0)
+                    keys.push_back(key);
+            }
+            auto put = [&](size_t i) {
+                const float value = float(i);
+                cache.Store(keys[i], value, 2, [value](size_t j) { return value + float(j); });
+            };
+            auto get = [&](size_t i) {
+                float value = 0;
+                float policy[2]{};
+                return cache.Lookup(keys[i], 2, value, [&](size_t j, float x) { policy[j] = x; })
+                    && value == float(i) && policy[0] == value && policy[1] == value + 1;
+            };
+            tester.test("disabled cache misses", !get(0));
+            cache.SetCapacity(512); // Two entries per shard.
+            put(0); put(1);
+            const bool firstHit = get(0);
+            put(2);
+            tester.test("LRU preserves touched entry and evicts oldest", firstHit && get(0) && !get(1) && get(2));
+            float unused = 0;
+            tester.test("different policy size misses", !cache.Lookup(keys[0], 1, unused, [](size_t, float) {}));
+            cache.SetCapacity(256); // One entry per shard, forcing concurrent eviction.
+            std::atomic<int> errors{0};
+            std::vector<std::thread> workers;
+            for (int t = 0; t < 4; ++t)
+                workers.emplace_back([&, t] {
+                    for (int i = 0; i < 10000; ++i) {
+                        const size_t index = (i * 37 + t * 113) % keys.size();
+                        const float expected = float(index);
+                        cache.Store(keys[index], expected, 2,
+                                    [expected](size_t j) { return expected + float(j); });
+                        float value = 0, policy[2]{};
+                        if (cache.Lookup(keys[index], 2, value, [&](size_t j, float x) { policy[j] = x; })
+                            && (value != expected || policy[0] != expected || policy[1] != expected + 1))
+                            ++errors;
+                    }
+                });
+            for (auto& worker : workers)
+                worker.join();
+            tester.test("concurrent eviction retains matching values", errors == 0);
+            cache.SetCapacity(0);
+            tester.test("disabling cache clears entries", !get(0));
+        });
+#endif
 
 		// perftの局面設定エラーが、エンジンのインターフェースを通って呼び出し側へ返ることを確認。
         tester.run([](UnitTester& tester, IEngine& engine) {

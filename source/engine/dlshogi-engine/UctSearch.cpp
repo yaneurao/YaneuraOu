@@ -17,6 +17,7 @@
 #include "../../mate/gps_dfpn/shared_mate_table.h"
 #include "../../extra/generic_thread.h"
 
+#include <algorithm>
 #include <limits>           // max<T>()
 #include <sstream>
 
@@ -156,8 +157,15 @@ inline void UpdateResult(ChildNode* child, float result, Node* current)
 //   new_thread                 : このインスタンスが確保するUctSearcherの数
 //   gpu_id                     : このインスタンスに紐付けられているGPU ID
 //   policy_value_batch_maxsize : このインスタンスが生成したスレッドがNNのforward()を呼び出す時のbatchsize
+UctSearcherGroup::~UctSearcherGroup()
+{
+	// Searchers free host buffers through nn, so destroy them while nn is alive.
+	searchers.clear();
+}
+
 void UctSearcherGroup::Initialize(const std::string& model_path, const std::string& model_architecture,
-                                  const int new_thread, const int gpu_id, const int policy_value_batch_maxsize)
+                                  const int new_thread, const int gpu_id, const int policy_value_batch_maxsize,
+                                  bool enable_cuda_graph, const std::string& model_fingerprint)
 {
 	// gpu_idは呼び出しごとに変更される可能性はないと仮定してよい。
 	// (固定で確保しているので)
@@ -172,26 +180,31 @@ void UctSearcherGroup::Initialize(const std::string& model_path, const std::stri
 	// モデルpath名に変更があるなら、それを読み直す。
 	// ※　先にNNが構築されていないと、このあとNNからalloc()できないのでUctSearcherより先に構築する。
 	// batch sizeに変更があった場合も、このbatch size分だけGPU側にメモリを確保したいので、この時もNNのインスタンスを作りなおす。
-	if (this->model_path != model_path || architecture_changed
-	    || policy_value_batch_maxsize != this->policy_value_batch_maxsize
-	    || slot_capacity_changed)
+	const bool reload_nn = this->model_path != model_path || this->model_fingerprint != model_fingerprint
+	                    || architecture_changed || NN::model_may_use_external_data(model_fingerprint)
+	                    || policy_value_batch_maxsize != this->policy_value_batch_maxsize || slot_capacity_changed;
+	if (reload_nn)
 	{
 		std::lock_guard<std::mutex> lk(mutex_gpu);
 
 		// 以前のやつを先に開放しないと次のを確保するメモリが足りないかも知れない。
+		searchers.clear();
 		if (nn)
 			nn.reset();
 
-		nn = NN::build_nn(model_path, gpu_id, policy_value_batch_maxsize, new_thread);
+		nn = NN::build_nn(model_path, gpu_id, policy_value_batch_maxsize, new_thread, model_fingerprint);
 
 		// 次回、このmodel_pathかalloced_policy_value_batch_maxsizeに変更があれば、再度NNをbuildする。
 		this->model_path = model_path;
 		this->model_architecture = model_architecture;
+		this->model_fingerprint = model_fingerprint;
 	}
+	use_cuda_graph = enable_cuda_graph;
+	nn->set_cuda_graph_enabled(use_cuda_graph);
 	nn->prepare_slots(new_thread);
 
 	// スレッド数に変更があるか、batchサイズが前回から変更があったならばUctSearcherのインスタンス自体を生成しなおす。
-	if (searchers.size() != (size_t)new_thread || architecture_changed
+	if (reload_nn || searchers.size() != (size_t)new_thread || architecture_changed
 	    || policy_value_batch_maxsize != this->policy_value_batch_maxsize
 	    || slot_capacity_changed)
 	{
@@ -273,16 +286,15 @@ bool UctSearcher::QueuingNode(const Position *pos, Node* node, float* value_win)
 		std::cout << "error" << std::endl;
 	}*/
 
+	const HASH_KEY inference_key = pos->key();
+#if defined(ENABLE_NN_CACHE)
+	const HASH_KEY policy_value_cache_key = inference_key;
+#endif
 #if defined(ENABLE_NN_CACHE) && !defined(USE_POLICY_BOOK) && !defined(MAKE_BOOK)
-	HASH_KEY policy_value_cache_key = 0;
 	if (policy_value_cache.IsEnabled()) {
-		policy_value_cache_key = pos->key();
-		PolicyValueCache::ResultPtr cached;
-		if (policy_value_cache.Lookup(policy_value_cache_key, node->child_num, cached)) {
-			ChildNode* uct_child = node->child.get();
-			for (ChildNumType i = 0; i < node->child_num; ++i)
-				uct_child[i].nnrate = cached->policy[i];
-			*value_win = cached->value;
+		ChildNode* uct_child = node->child.get();
+		if (policy_value_cache.Lookup(policy_value_cache_key, node->child_num, *value_win,
+		    [uct_child](size_t i, float policy) { uct_child[i].nnrate = policy; })) {
 			node->SetEvaled();
 			return true;
 		}
@@ -292,10 +304,15 @@ bool UctSearcher::QueuingNode(const Position *pos, Node* node, float* value_win)
 	// 現在の局面に出現している特徴量を設定する。
 	// current_policy_value_batch_indexは、UctSearchThreadごとに持っているのでlock不要
 
-	make_input_features(*pos, current_policy_value_batch_index, packed_features1, packed_features2);
+	const auto it = std::find(inference_keys.begin(), inference_keys.end(), inference_key);
+	const int inference_row = static_cast<int>(it - inference_keys.begin());
+	if (it == inference_keys.end()) {
+		make_input_features(*pos, inference_row, packed_features1, packed_features2);
+		inference_keys.push_back(inference_key);
+	}
 
 	// 現在のNodeと手番を保存しておく。
-	policy_value_batch[current_policy_value_batch_index] = { node, pos->side_to_move() ,
+	policy_value_batch[current_policy_value_batch_index] = { node, pos->side_to_move(), inference_row,
 #if defined(USE_POLICY_BOOK)
 		pos->key() ,
 #endif
@@ -439,6 +456,20 @@ void UctSearcher::DummyForward()
 	// 最大バッチサイズ(policy_value_batch_maxsize) と 最小バッチサイズ(1) でそれぞれ推論を実行しておく
 	grp->nn_forward(thread_id, policy_value_batch_maxsize, packed_features1, packed_features2, features1, features2, y1, y2);
 	grp->nn_forward(thread_id, 1, packed_features1, packed_features2, features1, features2, y1, y2);
+#if defined(TENSOR_RT)
+	if (grp->cuda_graph_enabled()) {
+		if (policy_value_batch_maxsize >= 16)
+			grp->nn_forward(thread_id, 16, packed_features1, packed_features2, features1, features2, y1, y2);
+		if (policy_value_batch_maxsize >= 32)
+			grp->nn_forward(thread_id, 32, packed_features1, packed_features2, features1, features2, y1, y2);
+		if (policy_value_batch_maxsize >= 48)
+			grp->nn_forward(thread_id, 48, packed_features1, packed_features2, features1, features2, y1, y2);
+		if (policy_value_batch_maxsize >= 64)
+			grp->nn_forward(thread_id, 64, packed_features1, packed_features2, features1, features2, y1, y2);
+		if (policy_value_batch_maxsize > 256)
+			grp->nn_forward(thread_id, 256, packed_features1, packed_features2, features1, features2, y1, y2);
+	}
+#endif
 	// ダミー局面推論終了時間
 	TimePoint tpforwardend = now();
 
@@ -502,44 +533,41 @@ void UctSearcher::ParallelUctSearch(const Position& rootPos) {
         trajectories_batch_discarded.clear();
         current_policy_value_batch_index = 0;
 
+        // バッチサイズ分探索を繰り返す
+        // stop()になったらなるべく早く終わりたいので終了判定のところに "&& !stop"を書いておく。
+        // ※　VirtualLossを無くすなどして、stop()になったら直ちにリターンすべきだが、
+        //    1回のbatch sizeはGPU側で0.1秒程度で完了できる量にすると思うので、普通のGPUでは誤差か。
+        // Cached or discarded playouts do not fill the inference batch. Allow
+        // additional attempts, while keeping the queued node count bounded.
+        for (int i = 0; i < 2 * policy_value_batch_maxsize
+                        && current_policy_value_batch_index < policy_value_batch_maxsize && !stop(); i++)
         {
-            // 同じデバイスのバッチ収集を直列化する。推論とバックアップはロック外で行う。
-            auto gather_lock = grp->acquire_gather_lock();
 
-            // バッチサイズ分探索を繰り返す
-            // stop()になったらなるべく早く終わりたいので終了判定のところに "&& !stop"を書いておく。
-            // ※　VirtualLossを無くすなどして、stop()になったら直ちにリターンすべきだが、
-            //    1回のbatch sizeはGPU側で0.1秒程度で完了できる量にすると思うので、普通のGPUでは誤差か。
-            for (int i = 0; i < policy_value_batch_maxsize && !stop(); i++)
+            if (retainedMateHistory) pos.reset_to_mate_root(rootPos);
+            else pos.reset_to_root(rootPos);
+
+            // 1回プレイアウトする
+            visitor_batch.emplace_back();
+            const float result = UctSearch(&pos, nullptr, current_root, visitor_batch.back());
+
+            if (result != DISCARDED)
             {
-
-                if (retainedMateHistory) pos.reset_to_mate_root(rootPos);
-                else pos.reset_to_root(rootPos);
-
-                // 1回プレイアウトする
-                visitor_batch.emplace_back();
-                const float result = UctSearch(&pos, nullptr, current_root, visitor_batch.back());
-
-                if (result != DISCARDED)
-                {
-                    atomic_fetch_add(&search_limits.nodes_searched, (NodeCountType) 1);
-                    //  →　ここで加算するとnpsの計算でまだEvalNodeしてないものまで加算されて
-                    // 大きく見えてしまうのでもう少しあとで加算したいところだが…。
-                }
-                else
-                {
-                    // 破棄した探索経路を保存
-                    trajectories_batch_discarded.emplace_back(
-                      std::move(visitor_batch.back().trajectories));
-                }
-
-                // 評価中の末端ノードに達した、もしくはバックアップ済みため破棄する
-                if (result == DISCARDED || result != QUEUING)
-                {
-                    visitor_batch.pop_back();
-                }
+                atomic_fetch_add(&search_limits.nodes_searched, (NodeCountType) 1);
+                //  →　ここで加算するとnpsの計算でまだEvalNodeしてないものまで加算されて
+                // 大きく見えてしまうのでもう少しあとで加算したいところだが…。
+            }
+            else
+            {
+                // 破棄した探索経路を保存
+                trajectories_batch_discarded.emplace_back(
+                  std::move(visitor_batch.back().trajectories));
             }
 
+            // 評価中の末端ノードに達した、もしくはバックアップ済みため破棄する
+            if (result == DISCARDED || result != QUEUING)
+            {
+                visitor_batch.pop_back();
+            }
         }
 
         // 評価
@@ -911,9 +939,12 @@ ChildNumType UctSearcher::SelectMaxUcbChild(ChildNode* parent, Node* current)
 	const float c = parent == nullptr ?
 		FastLog((sum + options.c_base_root + 1.0f) / options.c_base_root) + options.c_init_root :
 		FastLog((sum + options.c_base + 1.0f) / options.c_base) + options.c_init;
-	const float fpu_reduction = (parent == nullptr ? options.c_fpu_reduction_root : options.c_fpu_reduction) * sqrtf(current->visited_nnrate);
+	// The caller holds this node's mutex throughout selection.
+	const float visited_nnrate = current->visited_nnrate.load(std::memory_order_relaxed);
+	const float fpu_reduction = (parent == nullptr ? options.c_fpu_reduction_root : options.c_fpu_reduction) * sqrtf(visited_nnrate);
 	const float parent_q = sum_win > 0 ? std::max(0.0f, (float)(sum_win / sum) - fpu_reduction) : 0.0f;
-	const float init_u = sum == 0 ? 1.0f : sqrt_sum;
+	const float c_sqrt_sum = c * sqrt_sum;
+	const float init_u = sum == 0 ? c : c_sqrt_sum;
 
 	// すべて指し手をbitwise andして、すべての指し手にIsWin()かIsLose()のフラグが立っていないかを見る。
 	// すべての子ノードがIsWin()なら、このノードは負け確定。
@@ -960,7 +991,7 @@ ChildNumType UctSearcher::SelectMaxUcbChild(ChildNode* parent, Node* current)
 		}
 		else {
 			q = (float)(win / move_count);
-			u = sqrt_sum / (1 + move_count);
+			u = c_sqrt_sum / (1 + move_count);
 		}
 
 		// policy networkの値
@@ -981,7 +1012,7 @@ ChildNumType UctSearcher::SelectMaxUcbChild(ChildNode* parent, Node* current)
 		//   ※　sqrt(n) ==> 変数sqrt_sum // 高速化のためループの外で計算している
 		//
 
-		const float ucb_value = q + c * u * rate;
+		const float ucb_value = q + u * rate;
 
 		if (ucb_value > max_value) {
 			max_value = ucb_value;
@@ -1005,7 +1036,7 @@ ChildNumType UctSearcher::SelectMaxUcbChild(ChildNode* parent, Node* current)
 	} else {
 
 		// for FPU reduction
-		atomic_fetch_add(&current->visited_nnrate, uct_child[max_child].nnrate);
+		current->visited_nnrate.store(visited_nnrate + uct_child[max_child].nnrate, std::memory_order_relaxed);
 	}
 
 	return max_child;
@@ -1024,27 +1055,31 @@ void UctSearcher::EvalNode() {
 
 #if defined(LOG_PRINT)
     // 入力特徴量
+    std::vector<NN_Input1> log_features1(input1_element_count(1));
+    std::vector<NN_Input2> log_features2(input2_element_count(1));
+    extract_input_features(1, packed_features1, packed_features2, log_features1.data(), log_features2.data());
     std::stringstream ss;
     for (size_t i = 0; i < input1_element_count(1); ++i)
-        ss << features1[i] << ",";
+        ss << log_features1[i] << ",";
     ss << endl << "Input2" << endl;
     for (size_t i = 0; i < input2_element_count(1); ++i)
-        ss << features2[i] << ",";
+        ss << log_features2[i] << ",";
     logger.print(ss.str());
 #endif
 
     // predict
-    // policy_value_batch_sizeの数だけまとめて局面を評価する
-    grp->nn_forward(thread_id, policy_value_batch_size, packed_features1, packed_features2, features1,
+    // Only unique positions in this batch need GPU inference.
+    grp->nn_forward(thread_id, static_cast<int>(inference_keys.size()), packed_features1, packed_features2, features1,
                     features2, y1, y2);
 
     //cout << *y2 << endl;
 
-    const NN_Output_Policy* logits = y1;
-    const NN_Output_Value*  value  = y2;
-
-    for (int i = 0; i < policy_value_batch_size; i++, logits++, value++)
+    std::vector<float> legal_move_probabilities;
+    for (int i = 0; i < policy_value_batch_size; i++)
     {
+        const int row = policy_value_batch[i].inference_row;
+        const NN_Output_Policy* logits = &y1[row];
+        const NN_Output_Value* value = &y2[row];
         Node*              node      = policy_value_batch[i].node;
         const Color        color     = policy_value_batch[i].color;
         const ChildNumType child_num = node->child_num;
@@ -1056,7 +1091,7 @@ void UctSearcher::EvalNode() {
 #endif
 
         // 合法手それぞれに対する遷移確率
-        std::vector<float> legal_move_probabilities;
+        legal_move_probabilities.clear();
         // いまからemplace_backしていく回数がchild_numであることはわかっているので事前に要素を確保しておく。
         legal_move_probabilities.reserve(child_num);
 
@@ -1201,18 +1236,18 @@ void UctSearcher::EvalNode() {
             }
         }
 #endif
+        // Publish the completed policy before the optional cache insertion.
+        node->SetEvaled();
+
 #if defined(ENABLE_NN_CACHE) && !defined(USE_POLICY_BOOK) && !defined(MAKE_BOOK)
 		if (policy_value_cache.IsEnabled()) {
-			std::vector<float> policy(child_num);
-			for (ChildNumType j = 0; j < child_num; ++j)
-				policy[j] = uct_child[j].nnrate;
 			policy_value_cache.Store(policy_value_batch[i].policy_value_cache_key,
-			                         *policy_value_batch[i].value_win, std::move(policy));
+			                         *policy_value_batch[i].value_win, child_num,
+			                         [uct_child](size_t j) { return uct_child[j].nnrate; });
 		}
 #endif
-
-        node->SetEvaled();
     }
+    inference_keys.clear();
 }
 
 

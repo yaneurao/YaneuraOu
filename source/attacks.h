@@ -135,7 +135,7 @@ sf_always_inline std::pair<Bitboard, Bitboard> both_attacks_bb(Square s, Bitboar
 // StockfishのDualMagicは升ごとの実データを持つが、将棋版は升番号だけを持つ参照口。
 // 角64バイト・飛車32バイトのマスクを升ごとにまとめると、64バイト境界のために
 // 1升128バイトへ膨らむ。配列を分けて保持し、データ量と角のアラインメントを維持する。
-struct DualMagicTables {
+struct alignas(64) DualMagicTables {
     struct alignas(64) BishopMasks { Bitboard ray[4]; };
     std::array<BishopMasks, SQ_NB_PLUS1>            bishop;
     std::array<std::array<Bitboard, 2>, SQ_NB_PLUS1> rook;

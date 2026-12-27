@@ -706,6 +706,8 @@ float           beta                        = 1.0f / default_softmax_temperature
 void set_softmax_temperature(const float temperature) { beta = 1.0f / temperature; }
 
 void softmax_temperature_with_normalize(std::vector<float>& log_probabilities) {
+    if (log_probabilities.empty())
+        return;
 
     // apply beta exponent to probabilities(in log space)
 
@@ -740,9 +742,10 @@ void softmax_temperature_with_normalize(std::vector<float>& log_probabilities) {
         sum += x;
     }
     // normalize
+    const float inv_sum = 1.0f / sum;
     for (float& x : log_probabilities)
     {
-        x /= sum;
+        x *= inv_sum;
     }
 }
 
