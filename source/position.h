@@ -753,9 +753,8 @@ class Position {
 #endif
 
 	// ある指し手を指した後のhash keyを返す。
-	// 将棋だとこの計算にそこそこ時間がかかるので、通常の探索部でprefetch用に
-	// これを計算するのはあまり得策ではないが、詰将棋ルーチンでは置換表を投機的に
-	// prefetchできるとずいぶん速くなるのでこの関数を用意しておく。
+	// do_move()とキー計算が重複するが、詰将棋や、着手前に親のFTを更新する
+	// ThreatFullSDのAVX512 VNNI探索では、早めのTT先読みに利用する。
 	HASH_KEY key_after(Move m) const;
 #endif
 

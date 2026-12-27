@@ -2021,7 +2021,9 @@ void Search::Worker::do_move(
     // 補正履歴の先読みもキャスリングと成りについては近似である。
     // これらのまれな手では、使われないキャッシュラインを先読みする。
     prefetch(tt.get_cluster(pos.prefetch_key(move)));
-
+#elif defined(USE_AVX512) && defined(USE_VNNI) && defined(NNUE_CYF_SYMDEDUP)
+    // 親のFTを更新する前に子のTTを先読みし、メモリ待ちと計算を重ねる。
+    prefetch(tt.get_cluster(pos.key_after(move)));
 #endif
 
     // Stockfish uses the piece before promotion; shogi histories use the piece after promotion.
@@ -2064,6 +2066,9 @@ void Search::Worker::do_move(
     Dirties& dirties = accumulatorStack.push(pos);
 #if STOCKFISH
     pos.do_move(move, givesCheck, dirties, &sharedHistory);
+#elif defined(USE_AVX512) && defined(USE_VNNI) && defined(NNUE_CYF_SYMDEDUP)
+    // 先読み済みなので、Position内のTT先読みだけを省く。
+    pos.do_move<void>(move, givesCheck, dirties, nullptr, &sharedHistory);
 #else
     // 将棋は駒打ち・捕獲による手駒の変化もあり、moveだけからのキー計算は重複処理になる。
     // do_move()内で次局面の正確なキーが確定した直後にTTをprefetchし、残りの更新と重ねる。
