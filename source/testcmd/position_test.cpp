@@ -8036,6 +8036,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS inline hand hints and dominance after updates and GC", ok);
         }
         {
+            // 持駒を追加してから最新の記録を回収しても、各拡張マスクと担当を維持する。
+            BoundedArena arena(4096);
+            const Hand pawn = PIECE_TO_HAND[PAWN], two = Hand(2 * pawn);
+            Record a(HAND_ZERO, two), b(pawn, pawn), c(two, HAND_ZERO), read;
+            a.solved.set(65);
+            a.node_count = 20;
+            b.dag_moves.set(130);
+            c.solved.set(70);
+            bool ok;
+            {
+                RecordList list;
+                bool added = false;
+                ok = list.store(a, &arena)
+                  && list.set_working(pawn, pawn, 4, true, &b, &arena, &added) && added
+                  && list.store(c, &arena) && list.probe_exact(two, HAND_ZERO, read)
+                  && read.solved.test(70) && !read.solved.test(65)
+                  && list.collect(5) == 1 && !list.contains(two)
+                  && list.probe_exact(pawn, pawn, read) && read.working_threads == 4
+                  && read.dag_moves.test(130) && !read.solved.has_extended_words();
+                std::vector<void*> blocks;
+                while (auto* block = arena.allocate(1)) blocks.push_back(block);
+                ok = ok && !list.store(c, &arena) && list.size() == 2
+                  && list.probe_exact(pawn, pawn, read) && read.dag_moves.test(130)
+                  && list.set_working(pawn, pawn, 4, false, nullptr, &arena, &added)
+                  && list.collect(5) == 1 && list.probe_exact(HAND_ZERO, two, read)
+                  && read.solved.test(65) && !read.dag_moves.has_extended_words();
+                for (auto* block : blocks) arena.release(block);
+            }
+            tester.test("GPS hand masks and workers survive insertion failure and GC", ok && !arena.used());
+        }
+        {
             // 最初の記録自体は盤面索引に収まるが、拡張領域が不足した場合は空に戻す。
             BoundedArena arena(BoundedArena::minimum_capacity());
             bool clean = false;
