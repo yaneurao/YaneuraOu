@@ -342,7 +342,8 @@ class BasicDfpnSolver {
                               PvProgress* pv_progress = nullptr,
                               RootIterationConfig root_iteration = {},
                               std::atomic<bool>* group_stop = nullptr,
-                              void* path_storage = nullptr, void* twin_storage = nullptr) {
+                              void* path_storage = nullptr, void* twin_storage = nullptr,
+                              std::uint64_t initial_nodes = 0) {
 #if defined(GPS_DFPN_TRACE_COMPARE)
         trace_hash_ = 14695981039346656037ULL;
         trace_calls_ = 0;
@@ -358,7 +359,7 @@ class BasicDfpnSolver {
             memory_progress->reset();
         progress_nodes_ = progress_nodes;
         if (progress_nodes_)
-            progress_nodes_->store(0, std::memory_order_relaxed);
+            progress_nodes_->store(initial_nodes, std::memory_order_relaxed);
         stop_ = stop;
         group_stop_ = group_stop;
         collection_ = collection;
@@ -403,7 +404,7 @@ class BasicDfpnSolver {
         last_collection_check_ = 0;
         path_collections_ = 0;
         path_records_collected_ = 0;
-        nodes_ = 0;
+        nodes_ = initial_nodes;
         invalid_shared_move_ = false;
         checked_restart_ = 0;
         limit_ = node_limit;
@@ -411,29 +412,29 @@ class BasicDfpnSolver {
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
         // 完了通知と外部停止を同一にすると、自分の手順復元も停止してしまう。
         if (group_stop && group_stop == stop)
-            return {DfpnStatus::Unsupported, initial, 0};
+            return {DfpnStatus::Unsupported, initial, nodes_};
         if (stopped())
-            return {DfpnStatus::Stopped, initial, 0};
+            return {DfpnStatus::Stopped, initial, nodes_};
         if (worker_id_ && (!shared_records_ || !shared_records_->parallel_enabled()))
-            return {DfpnStatus::Unsupported, initial, 0};
+            return {DfpnStatus::Unsupported, initial, nodes_};
         if (depth_limit < 0 || depth_limit >= MAX_PLY || pos.square<KING>(~pos.side_to_move()) == SQ_NB)
-            return {DfpnStatus::Unsupported, initial, 0};
+            return {DfpnStatus::Unsupported, initial, nodes_};
         if constexpr (std::is_same_v<Records, RecordTable>)
             if (short_search_.depth_scoped_records)
-                return {DfpnStatus::Unsupported, initial, 0};
+                return {DfpnStatus::Unsupported, initial, nodes_};
         // 別のPositionや祖先のキーを照会するオラクルは、残り手数をまだ渡せない。
         if (short_search_.depth_scoped_records
             && (short_search_.osl_dag_tracing || short_search_.blocking_oracle_node_limit
                 || short_search_.grandparent_oracle_node_limit))
-            return {DfpnStatus::Unsupported, initial, 0};
+            return {DfpnStatus::Unsupported, initial, nodes_};
         if (short_search_.depth_frontier_refutation && !short_search_.depth_scoped_records)
-            return {DfpnStatus::Unsupported, initial, 0};
+            return {DfpnStatus::Unsupported, initial, nodes_};
         if (need_numbers && !piece_numbers_)
-            return {DfpnStatus::Unsupported, initial, 0};
+            return {DfpnStatus::Unsupported, initial, nodes_};
 #if defined(YANEURAOU_MATE_ENGINE)
         // 子の下見やfalse branch判定が追加で着手するため、余裕を残す。
         if (pos.remaining_state_capacity() < std::size_t(depth_limit) + 3)
-            return {DfpnStatus::DepthLimit, initial, 0};
+            return {DfpnStatus::DepthLimit, initial, nodes_};
 #endif
         // 共有表は呼び出し元のarenaを使うため、探索ごとの局面表領域を重複確保しない。
         BoundedArena position_arena(std::is_same_v<Records, RecordTable> ? table_limits_.position_record_bytes : 0,
@@ -443,7 +444,7 @@ class BasicDfpnSolver {
             record_storage.emplace(pos.side_to_move(), table_limits_.position_record_bytes ? &position_arena : nullptr);
         else {
             if (!shared_records_ || !shared_records_->available())
-                return {DfpnStatus::Unsupported, initial, 0};
+                return {DfpnStatus::Unsupported, initial, nodes_};
             record_storage.emplace(*shared_records_, pos.side_to_move());
             if (short_search_.depth_scoped_records)
                 record_storage->set_depth_scope(pos, depth_limit, short_search_.depth_frontier_refutation);
@@ -562,14 +563,14 @@ class BasicDfpnSolver {
     }
 
     // 全ワーカーの終了後、探索時の手順表を破棄した領域で勝者だけが復元する。
-    // ノード上限・進捗・停止フラグは勝者の探索時の設定を引き継ぐ。
-    void reconstruct_shared(Position& pos, DfpnResult& output, std::uint64_t proof_tree_node_limit,
-                            BoundedArena& arena) {
+    // 進捗・停止フラグを引き継ぎ、他ワーカーの消費分を除いた上限で復元する。
+    void reconstruct_shared(Position& pos, DfpnResult& output, std::uint64_t node_limit,
+                            std::uint64_t proof_tree_node_limit, BoundedArena& arena) {
         static_assert(std::is_same_v<Records, SharedPositionRecordView>);
         SharedPositionRecordView records(*shared_records_, pos.side_to_move());
         if (short_search_.depth_scoped_records)
             records.set_depth_scope(pos, depth_limit_, short_search_.depth_frontier_refutation);
-        reconstruct(pos, records, output, limit_, proof_tree_node_limit, arena, nullptr);
+        reconstruct(pos, records, output, node_limit, proof_tree_node_limit, arena, nullptr);
     }
 
 #if defined(GPS_DFPN_TRACE_COMPARE)

@@ -241,10 +241,7 @@ inline PositionParallelResult run_position_parallel(
     if (defer_proof) short_search.skip_proof_reconstruction = true;
 #endif
     output.started = true;
-    auto run_worker = [&](std::size_t i) {
-        const std::uint64_t worker_limit = node_limit
-          ? node_limit / count + (i < node_limit % count ? 1 : 0)
-          : std::numeric_limits<std::uint64_t>::max();
+    auto search_worker = [&](std::size_t i, std::uint64_t worker_limit, std::uint64_t initial_nodes) {
         auto worker_collection = path_collection;
         if (worker_collection.trigger)
             worker_collection.trigger = std::max<std::size_t>(1, worker_collection.trigger / count);
@@ -259,16 +256,46 @@ inline PositionParallelResult run_position_parallel(
           external_stop, worker_collection, record_collection, output.worker_table_limits[i], short_search,
           progress ? progress->slot(i) : nullptr, progress ? progress->worker_memory(i) : nullptr,
           nullptr, {}, &group_stop, slice(path_storage, table_limits.path_record_bytes),
-          slice(twin_storage, table_limits.path_twin_bytes));
+          slice(twin_storage, table_limits.path_twin_bytes), initial_nodes);
+    };
+    auto run_worker = [&](std::size_t i) {
+        const std::uint64_t worker_limit = node_limit
+          ? node_limit / count + (i < node_limit % count ? 1 : 0)
+          : std::numeric_limits<std::uint64_t>::max();
+        search_worker(i, worker_limit, 0);
     };
     // executorは全タスクを待って戻る。大きなラムダ本体をstd::functionへ複製しない。
     executor(count, std::ref(run_worker));
+    // 証明数・反証数が残り枠に届くと、各ワーカーは枠を使い切る前に止まる。
+    // 全員がこの上限で戻り、初回の配分より大きな枠が残ったら、共有表を
+    // 引き継いで一度だけ再開する。進捗と手順復元にも初回の消費分を含める。
+    if (defer_proof && node_limit && !group_stop.load(std::memory_order_relaxed)) {
+        auto remaining = node_limit;
+        for (const auto& worker : output.workers) {
+            if (worker.status != DfpnStatus::NodeLimit || worker.nodes >= remaining) {
+                remaining = 0;
+                break;
+            }
+            remaining -= worker.nodes;
+        }
+        if (remaining > node_limit / count && !(external_stop && external_stop->load(std::memory_order_relaxed))) {
+            signals.clear();
+            const auto used = output.workers[0].nodes;
+            search_worker(0, used + remaining, used);
+        }
+    }
     for (std::size_t i = 0; i < count; ++i) {
         auto& result = output.workers[i];
         if (defer_proof && result.status == DfpnStatus::Complete && result.record.proof_disproof.is_checkmate_success()) {
             BoundedArena proof_arena(table_limits.path_record_bytes + table_limits.path_twin_bytes,
                                      progress ? &progress->worker_memory(i)->path : nullptr, nullptr, path_storage);
-            positions.solver(i).reconstruct_shared(positions[i], result, proof_tree_node_limit, proof_arena);
+            // 全員が終了したため、勝者の探索と復元には他のワーカーが使い残した枠も使える。
+            auto winner_limit = node_limit ? node_limit : std::numeric_limits<std::uint64_t>::max();
+            if (node_limit)
+                for (std::size_t j = 0; j < count; ++j)
+                    if (j != i) winner_limit -= std::min(winner_limit, output.workers[j].nodes);
+            positions.solver(i).reconstruct_shared(positions[i], result, winner_limit,
+                                                   proof_tree_node_limit, proof_arena);
         }
         output.total_nodes += std::min(result.nodes, std::numeric_limits<std::uint64_t>::max() - output.total_nodes);
         if (result.status == DfpnStatus::Complete && result.record.proof_disproof.is_final())

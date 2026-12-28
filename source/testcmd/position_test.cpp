@@ -12598,6 +12598,33 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 }
 #if defined(YANEURAOU_MATE_ENGINE) && !defined(GPS_DFPN_RESEARCH_OPTIONS)
                 {
+                    // 順に実行して共有表への書き込み順を固定し、再開前後の消費を比較する。
+                    auto root = std::make_unique<Position>();
+                    const bool valid = !root->set("9/9/9/9/9/9/8k/9/K8 b R 1").has_value();
+                    const auto original = root->sfen();
+                    ParallelPositionEngineSolver retry;
+                    retry.alloc(8);
+                    u64 before = 0;
+                    retry.set_parallel_executor(32, [&](std::size_t n, const PositionParallelTask& task) {
+                        for (std::size_t i = 0; i < n; ++i)
+                            task(i);
+                        before = retry.get_nodes_searched();
+                    });
+                    const auto result = retry.mate_dfpn(*root, 5000);
+                    const auto& group = retry.group_;
+                    tester.test("GPS parallel retry shares unused nodes and preserves progress",
+                                valid && result == Move::none() && root->sfen() == original
+                                && before > 0 && group.total_nodes > before && group.total_nodes <= 5000
+                                && group.workers.size() == 32 && group.workers.front().nodes > 157
+                                && retry.get_nodes_searched() == group.total_nodes);
+                    const bool mate = !root->set("l6nl/3r1skg1/p+R1pPb3/5pppp/PN1n5/2p5P/1P1P1PP2/2G2+pS2/L1SK1G1NL w Bgs3p 76").has_value();
+                    const auto move = retry.mate_dfpn(*root, 1025);
+                    tester.test("GPS deferred proof can spend unused worker budgets",
+                                mate && move.is_ok() && group.winner && before < group.total_nodes
+                                && group.workers[*group.winner].nodes > 33 && group.total_nodes <= 1025
+                                && retry.get_nodes_searched() == group.total_nodes);
+                }
+                {
                     auto root = std::make_unique<Position>();
                     const bool valid = !root->set("k8/9/9/9/9/9/9/9/K8 b NLP 1").has_value();
                     const auto original = root->sfen();
