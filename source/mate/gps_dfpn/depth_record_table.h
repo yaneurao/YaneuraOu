@@ -39,6 +39,8 @@ class DepthRecordTable {
         assert(attack == BLACK || attack == WHITE);
     }
 
+    bool has_index() const { return records_.has_index(); }
+
     bool store(const HASH_KEY& board, int remaining, const Record& value) {
         if (remaining < 0 || value.proof_disproof.is_loop_detection()) return false;
         const DepthBoardKey key{board, remaining};

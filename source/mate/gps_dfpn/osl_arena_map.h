@@ -45,6 +45,8 @@ class OslArenaMap {
         if (arena) fixed_.emplace(arena, bucket_limit, true);
         else map_.emplace();
     }
+    bool has_index() const { return fixed_ && fixed_->has_index(); }
+
     void prefetch_occupancy(const HASH_KEY& key) const {
         if (fixed_) fixed_->prefetch_occupancy(key);
     }

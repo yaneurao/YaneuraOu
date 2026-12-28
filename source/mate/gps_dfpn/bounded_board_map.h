@@ -129,6 +129,8 @@ class BoundedBoardMap {
     BoundedBoardMap(const BoundedBoardMap&) = delete;
     BoundedBoardMap& operator=(const BoundedBoardMap&) = delete;
 
+    bool has_index() const { return buckets_ != nullptr; }
+
     // 経路表の空バケットでは先頭ポインタを使わないので、使用ビットだけ先読みする。
     void prefetch_occupancy(const Key& key) const {
         if (occupied_) prefetch(&occupied_[bucket(key) / width]);

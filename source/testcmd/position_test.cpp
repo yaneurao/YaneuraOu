@@ -1764,6 +1764,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS shared working guard releases after record allocation failure", ok && arena.used() == 0);
         }
         {
+            // 未使用区画の索引を確保できなくても、空きが戻れば同じ表で再試行できる。
+            BoundedArena arena(32768);
+            ConcurrentPositionRecordTable table(arena, true);
+            const HASH_KEY board(0x567b);
+            Record initial(HAND_ZERO, HAND_ZERO), read;
+            initial.proof_disproof = ProofDisproof(3, 4);
+            std::vector<void*> blocks;
+            while (void* block = arena.allocate(1)) blocks.push_back(block);
+            const bool blocked = !table.store(board, BLACK, initial)
+                              && !table.store_depth(board, 7, BLACK, initial) && !table.size();
+            for (void* block : blocks) arena.release(block);
+            tester.test("GPS retries shared index allocation after arena pressure",
+                        blocked && table.store(board, BLACK, initial)
+                        && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+                        && read.proof_disproof == initial.proof_disproof);
+            tester.test("GPS retries depth index allocation after arena pressure",
+                        blocked && table.store_depth(board, 7, BLACK, initial)
+                        && table.probe_exact_depth(board, 7, BLACK, HAND_ZERO, HAND_ZERO, read)
+                        && read.proof_disproof == initial.proof_disproof);
+            table.clear();
+            tester.test("GPS retried indexes release arena storage", !arena.used() && !table.size());
+        }
+        {
             BoundedArena arena(8 * 1024 * 1024);
             ConcurrentPositionRecordTable table(arena, true);
             const HASH_KEY board(0x5679);

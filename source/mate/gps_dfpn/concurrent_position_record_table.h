@@ -391,10 +391,11 @@ class ConcurrentPositionRecordTable {
         auto& shard = shard_for(board, attacker);
         std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
         if (parallel_) lock.lock();
-        auto& table = get_table(shard, attacker);
+        auto* table = get_table(shard, attacker);
+        if (!table) return false;
         const std::uint32_t leaving = leaving_worker < 0 ? 0 : std::uint32_t(1) << leaving_worker;
         bool inserted = false;
-        if (!table.store_merged(board, value, parallel_, leaving, stored_value, &inserted)) return false;
+        if (!table->store_merged(board, value, parallel_, leaving, stored_value, &inserted)) return false;
         if (inserted) size_.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
@@ -408,10 +409,11 @@ class ConcurrentPositionRecordTable {
         auto& shard = shard_for(board, attacker);
         std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
         if (parallel_) lock.lock();
-        auto& table = get_table(shard, attacker);
+        auto* table = get_table(shard, attacker);
+        if (!table) return false;
         const std::uint32_t bit = std::uint32_t(1) << worker;
         bool inserted = false;
-        if (!table.set_working(board, black, white, bit, working, initial, &inserted, pinned)) return false;
+        if (!table->set_working(board, black, white, bit, working, initial, &inserted, pinned)) return false;
         if (inserted) size_.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
@@ -597,18 +599,29 @@ class ConcurrentPositionRecordTable {
         (void) attacker;
         return shards_[count_ == LargeShardCount ? BoardSignatureHash{}(board) >> 21 : shard_index(board)];
     }
-    RecordTable& get_table(Shard& shard, Color attacker) {
+    RecordTable* get_table(Shard& shard, Color attacker) {
         auto& table = shard.records[attacker];
         if (!table) {
             table.emplace(attacker, &arena_, search_bucket_limit(arena_.capacity() / shard_count(), parallel_));
+            // 索引の確保に失敗した表は公開しない。GC後に同じ区画で再試行できるようにする。
+            if (!table->has_index()) {
+                table.reset();
+                return nullptr;
+            }
             shard.published[attacker].store(&*table, std::memory_order_release);
         }
-        return *table;
+        return &*table;
     }
 
     DepthRecordTable* get_depth_table(Shard& shard, Color attacker) {
         auto& table = shard.depth_records[attacker];
-        if (!table) table.emplace(attacker, arena_, (arena_.capacity() / shard_count() / 128) | 1);
+        if (!table) {
+            table.emplace(attacker, arena_, (arena_.capacity() / shard_count() / 128) | 1);
+            if (!table->has_index()) {
+                table.reset();
+                return nullptr;
+            }
+        }
         return &*table;
     }
 
