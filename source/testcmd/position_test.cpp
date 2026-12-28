@@ -8005,6 +8005,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS GC reuses inline storage and preserves extended masks and worker bits", ok);
         }
         {
+            // 索引内の持駒が一致しても、追加記録の確定値と初期値補正を見落とさない。
+            BoundedArena arena(4096);
+            RecordList list;
+            const Hand pawn = PIECE_TO_HAND[PAWN], two = Hand(2 * pawn);
+            Record base(pawn, pawn), other(two, HAND_ZERO), old(HAND_ZERO, two);
+            base.node_count = 10;
+            other.proof_disproof = ProofDisproof(7, 4);
+            bool hit = true;
+            bool ok = list.store(base, &arena) && list.store(other, &arena)
+                   && list.probe(BLACK, pawn, pawn, &hit).proof_disproof == ProofDisproof(7, 1) && !hit;
+            base.proof_disproof = ProofDisproof(3, 2);
+            base.solved.set(65);
+            ok = ok && list.store(base, &arena) && list.probe(BLACK, pawn, pawn, &hit).solved.test(65) && !hit;
+            other.proof_disproof = ProofDisproof::checkmate();
+            other.set_proof_pieces(pawn);
+            ok = ok && list.store_merged(other, true, 0, nullptr, &arena, nullptr)
+               && list.store(base, &arena)
+               && list.probe(BLACK, pawn, pawn, &hit).proof_disproof.is_checkmate_success() && hit;
+            // 索引内の記録も確定した後は、先に照合した追加記録の証明駒を使う。
+            base.proof_disproof = ProofDisproof::checkmate();
+            base.set_proof_pieces(HAND_ZERO);
+            hit = false;
+            ok = ok && list.store(base, &arena)
+               && list.probe(BLACK, pawn, pawn, &hit).pieces == pawn && hit;
+            RecordList gc;
+            hit = false;
+            ok = ok && gc.store(old, &arena) && gc.store(base, &arena) && gc.store(other, &arena)
+               && gc.collect(1) == 1 && gc.probe(BLACK, pawn, pawn, &hit).pieces == pawn && hit;
+            tester.test("GPS inline hand hints and dominance after updates and GC", ok);
+        }
+        {
             // 最初の記録自体は盤面索引に収まるが、拡張領域が不足した場合は空に戻す。
             BoundedArena arena(BoundedArena::minimum_capacity());
             bool clean = false;
