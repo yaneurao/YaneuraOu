@@ -110,13 +110,15 @@ class ConcurrentPositionRecordTable {
     // 通常はGPS本家の非TBB版と同じ256区画。大きな並列表では照会のロック競合を減らす。
     static constexpr std::size_t ShardCount = 256;
     static constexpr std::size_t LargeShardCount = 2048;
-    struct Shard {
-        mutable std::mutex mutex;
+    struct alignas(64) Shard {
         // 表の構築後に公開する。ワーカー終了までGCでも表そのものは破棄しない。
         std::atomic<const RecordTable*> published[COLOR_NB]{nullptr, nullptr};
         std::optional<RecordTable> records[COLOR_NB];
         // 手数制限付き表は必要な区画だけ生成する。
         std::optional<DepthRecordTable> depth_records[COLOR_NB];
+        // 空判定・先読みで読む published がロック操作で無効化されないよう、
+        // mutex は隣接区画ともキャッシュラインを共有しない位置に置く。
+        alignas(64) mutable std::mutex mutex;
     };
 
    public:
