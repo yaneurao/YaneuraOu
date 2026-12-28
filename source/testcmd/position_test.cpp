@@ -12580,6 +12580,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     tester.test("GPS parallel PV validation shares search node budget", proofBudgetOk);
                 }
                 adapter.set_parallel_executor(1, adapterExecutor);
+                {
+                    // 5a7c+ に 8a7c では持駒が減る循環、8c7c なら王手が続かない。
+                    auto root = std::make_unique<Position>();
+                    const bool valid = !root->set("ln2B1+P1+R/7p1/1kpg1b2+P/p2psp1P1/4p4/1pP2P3/P2PP4/2GS2+n2/LNK2G2L b snlp 105").has_value();
+                    const auto original = root->sfen();
+                    adapter.progress_.reset(1);
+                    tester.test("GPS refutation restores position on node limit",
+                                valid && !adapter.verify_immediate_refutations(*root, 1)
+                                && adapter.get_nodes_searched() == 1 && root->sfen() == original);
+                    tester.test("GPS refutation rejects a mating attack",
+                                !adapter.verify_immediate_refutations(pos, 0));
+                    tester.test("GPS verifies another defense after a loop",
+                                valid && adapter.mate_dfpn(*root) == Move::null()
+                                && root->sfen() == original && adapter.get_pv().empty()
+                                && adapter.get_nodes_searched() <= mateConfig.max_nodes);
+                }
                 const Move defaultRepetitionMove = adapter.mate_dfpn(pos);
                 const auto defaultRepetitionNodes = adapter.get_nodes_searched();
                 mateConfig.repetition = Mate::Dfpn::MateRepetitionPolicy::Twofold;

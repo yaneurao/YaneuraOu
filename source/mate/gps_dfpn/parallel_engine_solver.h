@@ -311,7 +311,13 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
                 }
             } else
                 validation_pos->copy_from(root);
-            result = make_engine_result(*validation_pos, group.workers[*group.winner], &stop);
+            const auto& winner = group.workers[*group.winner];
+            result = make_engine_result(*validation_pos, winner, &stop);
+            if (result.status == EngineResultStatus::Unknown && winner.status == DfpnStatus::Complete
+                && winner.record.proof_disproof.is_loop_detection() && depth >= 2
+                && root.square<KING>(~root.side_to_move()) != SQ_NB
+                && verify_immediate_refutations(*validation_pos, node_limit))
+                return Move::null();
         }
         if (result.status == EngineResultStatus::NoMate) {
             // 詰みと違い、ここでは根から全王手に対する独立した反証を再構築していない。
@@ -362,6 +368,35 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     }
 
    private:
+    // 循環を見つけた受方は、他の応手を調べずに戻ることがある。
+    // 循環自体を反証に使わず、全合法王手に対して次の王手を断つ合法応手が
+    // ある場合だけ不詰とする。局面表は使わず、終了済みワーカーの残り予算を使う。
+    bool verify_immediate_refutations(Position& pos, u64 node_limit) {
+        const auto limit = node_limit ? node_limit : std::numeric_limits<u64>::max();
+        const auto available = [&] {
+            return !stop.load(std::memory_order_relaxed) && get_nodes_searched() < limit;
+        };
+        for (Move check : MoveList<LEGAL_ALL>(pos)) {
+            if (!pos.gives_check(check)) continue;
+            if (!available()) return false;
+            progress_.slot(0)->fetch_add(1, std::memory_order_relaxed);
+            pos.do_move(check, true);
+            bool refuted = false;
+            for (Move reply : MoveList<LEGAL_ALL>(pos)) {
+                if (!available()) break;
+                progress_.slot(0)->fetch_add(1, std::memory_order_relaxed);
+                pos.do_move(reply);
+                const MoveList<LEGAL_ALL> moves(pos);
+                refuted = std::none_of(moves.begin(), moves.end(), [&](Move m) { return pos.gives_check(m); });
+                pos.undo_move(reply);
+                if (refuted) break;
+            }
+            pos.undo_move(check);
+            if (!refuted) return false;
+        }
+        return !stop.load(std::memory_order_relaxed);
+    }
+
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
     CycleFallbackConfig cycle_fallback_{};
     CycleGraphProgress cycle_progress_{};
