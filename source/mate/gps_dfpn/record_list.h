@@ -25,6 +25,8 @@ class RecordList {
     struct StoredRecord {
         StoredRecord() noexcept {}
         ProofDisproof proof_disproof;
+        // 持駒別の走査では先に証明数と持駒を照合する。
+        std::array<Hand, COLOR_NB> stands{HAND_ZERO, HAND_ZERO};
         std::uint64_t solved = 0, dag_moves = 0;
         Move best_move = Move::none();
         Hand pieces = HAND_ZERO;
@@ -40,7 +42,6 @@ class RecordList {
         bool false_branch = false, dag_terminal = false;
         Piece last_captured = PIECE_NB;
         bool extended = false; // 保存領域の種別。assign()では変更しない。
-        std::array<Hand, COLOR_NB> stands{HAND_ZERO, HAND_ZERO};
 
         void assign(const Record& value) {
             proof_disproof = value.proof_disproof;
