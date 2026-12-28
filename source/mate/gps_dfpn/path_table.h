@@ -57,6 +57,7 @@ class PathTable {
     using BucketHead = OslArenaMap<PathList>::BucketHead;
     // 固定表だけは先頭が空なら照会終了。互換表は先読みの戻り値を使えない。
     bool known_empty(BucketHead first) const { return !first && record_arena_; }
+    void prefetch_occupancy(const HASH_KEY& board) const { table_.prefetch_occupancy(board); }
     BucketHead prefetch_bucket_head(const HASH_KEY& board) const {
         return table_.prefetch_bucket_head(board);
     }

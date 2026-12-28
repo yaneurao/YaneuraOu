@@ -374,7 +374,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
     std::optional<std::uint8_t> liberty_mask;
     EffectCountCache effect_cache;
     ChildProbeKeys keys;
-    if (!history) keys.prepare(pos, records, moves, node.record.solved);
+    if (!history) keys.prepare(pos, records, paths, moves, node.record.solved);
     std::uint64_t frontier_sum = 0, frontier_count = 0;
     for (std::size_t i = 0; i < moves.size(); ++i)
     {

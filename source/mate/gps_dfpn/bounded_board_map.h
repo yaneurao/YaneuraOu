@@ -117,6 +117,11 @@ class BoundedBoardMap {
     BoundedBoardMap(const BoundedBoardMap&) = delete;
     BoundedBoardMap& operator=(const BoundedBoardMap&) = delete;
 
+    // 経路表の空バケットでは先頭ポインタを使わないので、使用ビットだけ先読みする。
+    void prefetch_occupancy(const Key& key) const {
+        if (occupied_) prefetch(&occupied_[bucket(key) / 64 * planes + plane(key)]);
+    }
+
     // 固定配列のアドレスだけを使う。ロック外では先頭ポインタを読まない。
     void prefetch_slot(const Key& key) const {
         if (!fixed_ || !occupied_) return;

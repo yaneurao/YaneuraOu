@@ -31,7 +31,7 @@ inline std::optional<PredecessorKey> child_key_without_move(const Position& pos,
 class ChildProbeKeys {
    public:
     template<typename Records, typename Moves, typename Solved>
-    void prepare(const Position& pos, const Records& records, const Moves& moves, const Solved& solved) {
+    void prepare(const Position& pos, const Records& records, const PathTable& paths, const Moves& moves, const Solved& solved) {
         ready_ = false;
         if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
             if (!records.parallel_enabled() || records.depth_scoped()
@@ -41,6 +41,7 @@ class ChildProbeKeys {
                 const auto key = child_key_without_move(pos, moves[i]);
                 if (!key) return;
                 keys_[i] = *key;
+                paths.prefetch_occupancy(key->board);
             }
             for (std::size_t i = 0; i < moves.size(); ++i)
                 if (!solved.test(i)) records.prefetch_slot(keys_[i].board);

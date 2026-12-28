@@ -8939,7 +8939,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             Record parent;
             parent.solved.set(0);
             const std::array<Move, 2> candidates{Move::none(), checkingDrop};
-            batch.prepare(pos, view, candidates, parent.solved);
+            batch.prepare(pos, view, gpsPaths, candidates, parent.solved);
             const auto* prepared = batch.get(1);
             const auto prefetched = probe_attack_child(pos, checkingDrop, view, gpsPaths, nullptr,
                                                        false, nullptr, false, prepared);
@@ -8951,7 +8951,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             SharedPositionRecordView scoped(table, BLACK);
             scoped.set_depth_scope(pos, 3);
             ChildProbeKeys depthKeys;
-            depthKeys.prepare(pos, scoped, candidates, parent.solved);
+            depthKeys.prepare(pos, scoped, gpsPaths, candidates, parent.solved);
             tester.test("GPS depth-scoped probes skip shared prefetch", !depthKeys.get(1));
             tester.test("GPS shared child key rejects special stored move",
                         stored && key && keyed.best_move == Move::null()

@@ -518,7 +518,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
         return node;
     }
     ChildProbeKeys keys;
-    if (!history) keys.prepare(pos, records, moves, node.record.solved);
+    if (!history) keys.prepare(pos, records, paths, moves, node.record.solved);
     for (std::size_t i = 0; i < moves.size(); ++i)
         if (!append_defense_child(pos, records, paths, path, node, moves[i], i, history, remaining,
                                   adjudicate_fourfold, defer_terminal, false, keys.get(i)))
