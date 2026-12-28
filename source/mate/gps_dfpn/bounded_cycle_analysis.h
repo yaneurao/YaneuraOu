@@ -1,4 +1,4 @@
-// Experimental shared-arena GPS cycle graph construction and solving.
+// Shared-arena GPS cycle graph construction and solving.
 // Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
 #ifndef GPS_DFPN_BOUNDED_CYCLE_ANALYSIS_H_INCLUDED
 #define GPS_DFPN_BOUNDED_CYCLE_ANALYSIS_H_INCLUDED
@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <limits>
 #include <memory>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -26,7 +27,7 @@ struct BoundedCycleAnalysisResult {
     bool early_proven = false;
 };
 
-// 試験用。rootの合法性は呼び出し側が保証する。
+// rootの合法性は呼び出し側が保証する。scratchはrootと異なる作業用局面を渡す。
 // 局面索引、グラフ、判定用配列はarenaを共有。Position、SFENの一時文字列、
 // 指し手生成などの作業領域はarena外。上限到達後は残る手を攻方有利の未展開にする。
 // max_expandedが0なら、max_statesとは別の展開数上限を設けない。
@@ -36,7 +37,8 @@ inline BoundedCycleAnalysisResult analyze_bounded_cycle_graph(const Position& ro
                                                                CycleGraphProgress* progress = nullptr,
                                                                std::size_t early_check_initial = 0,
                                                                std::vector<std::string>* witness = nullptr,
-                                                               std::size_t max_expanded = 0) {
+                                                               std::size_t max_expanded = 0,
+                                                               Position* scratch = nullptr) {
     if (witness) witness->clear();
     if (progress) progress->reset();
     const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
@@ -55,7 +57,11 @@ inline BoundedCycleAnalysisResult analyze_bounded_cycle_graph(const Position& ro
         progress->arena_usage_available.store(usage, std::memory_order_relaxed);
         progress->arena_peak_available.store(peak, std::memory_order_relaxed);
     }
-    auto pos = std::make_unique<Position>();
+    if (scratch == &root) return {CycleGraphStatus::Invalid};
+    std::unique_ptr<Position> owned;
+    if (!scratch) owned.reset(new (std::nothrow) Position());
+    auto* pos = scratch ? scratch : owned.get();
+    if (!pos) return {CycleGraphStatus::Unknown, 0, 0, true};
     BoundedCyclePositions positions(arena, max_states);
     BoundedCycleGraph graph(arena, max_states);
     BoundedCycleAnalysisResult result;

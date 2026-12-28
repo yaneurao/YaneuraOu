@@ -21,6 +21,9 @@
 #include "shared_mate_table.h"
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
 #include "engine_search.h"
+#elif defined(YANEURAOU_MATE_ENGINE)
+#include "bounded_cycle_analysis.h"
+#include "cycle_root_check.h"
 #endif
 #if (defined(YANEURAOU_MATE_ENGINE) || defined(USE_ROOT_DFPN)) && defined(USE_MATE_1PLY)
 #include "quick_root_mate.h"
@@ -111,7 +114,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     Move mate_dfpn(const Position& root, u64 node_limit) override {
         // 根の短手数探索とOptimalLineは単独。並列探索に進むときだけ残りを初期化する。
         progress_.reset(1);
-#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+#if defined(GPS_DFPN_RESEARCH_OPTIONS) || defined(YANEURAOU_MATE_ENGINE)
         cycle_progress_.reset();
 #endif
         pv_progress_.clear();
@@ -315,9 +318,30 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             result = make_engine_result(*validation_pos, winner, &stop);
             if (result.status == EngineResultStatus::Unknown && winner.status == DfpnStatus::Complete
                 && winner.record.proof_disproof.is_loop_detection() && depth >= 2
-                && root.square<KING>(~root.side_to_move()) != SQ_NB
-                && verify_immediate_refutations(*validation_pos, node_limit))
-                return Move::null();
+                && root.square<KING>(~root.side_to_move()) != SQ_NB)
+            {
+                if (verify_immediate_refutations(*validation_pos, node_limit))
+                    return Move::null();
+#if defined(YANEURAOU_MATE_ENGINE) && !defined(GPS_DFPN_RESEARCH_OPTIONS)
+                // 根からの詰将棋だけを対象とし、通常探索のleafや手数制限付き探索には使わない。
+                // 全ワーカー終了後の局面表領域を再利用する。未展開の王手と逆王手は
+                // 攻方有利に扱っても不詰と証明できた場合に限って結果を返す。
+                const auto used = get_nodes_searched();
+                if (need_pv && !shared_table_ && max_game_ply_ <= 0 && !stop.load(std::memory_order_relaxed)
+                    && (!node_limit || used < node_limit)
+                    && check_cycle_root_structure(root) == CycleRootStatus::Plausible)
+                {
+                    constexpr std::size_t max_states = 20000, max_edges = 100000;
+                    const auto remaining = node_limit ? std::min<u64>(max_states, node_limit - used) : max_states;
+                    BoundedArena arena(std::min<std::size_t>(table_bytes_, 32 * 1024 * 1024),
+                                       &cycle_progress_.arena_used, &cycle_progress_.arena_peak, storage_.get());
+                    const auto graph = analyze_bounded_cycle_graph(root, arena, max_states, max_edges,
+                      &stop, &cycle_progress_, 256, nullptr, remaining, validation_pos);
+                    if (graph.status == CycleGraphStatus::NoMate && !stop.load(std::memory_order_relaxed))
+                        return Move::null();
+                }
+#endif
+            }
         }
         if (result.status == EngineResultStatus::NoMate) {
             // 詰みと違い、ここでは根から全王手に対する独立した反証を再構築していない。
@@ -346,7 +370,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     std::vector<Move> get_current_pv() const override { return pv_progress_.snapshot(); }
     u64 get_nodes_searched() const override {
         const auto nodes = progress_.nodes();
-#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+#if defined(GPS_DFPN_RESEARCH_OPTIONS) || defined(YANEURAOU_MATE_ENGINE)
         return nodes + std::min<u64>(cycle_progress_.expanded.load(std::memory_order_relaxed),
                                       std::numeric_limits<u64>::max() - nodes);
 #else
@@ -361,7 +385,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     int hashfull() const override {
         if (!table_bytes_) return 0;
         long double used = static_cast<long double>(progress_.arena_bytes());
-#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+#if defined(GPS_DFPN_RESEARCH_OPTIONS) || defined(YANEURAOU_MATE_ENGINE)
         used += static_cast<long double>(cycle_progress_.arena_used.load(std::memory_order_relaxed));
 #endif
         return static_cast<int>(std::min<long double>(1000, used * 1000 / table_bytes_));
@@ -399,6 +423,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
 
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
     CycleFallbackConfig cycle_fallback_{};
+#endif
+#if defined(GPS_DFPN_RESEARCH_OPTIONS) || defined(YANEURAOU_MATE_ENGINE)
     CycleGraphProgress cycle_progress_{};
 #endif
     // 複数ワーカーで異なる理由が混ざった場合、単一の原因と断定しない。

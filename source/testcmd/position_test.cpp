@@ -12596,6 +12596,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                 && root->sfen() == original && adapter.get_pv().empty()
                                 && adapter.get_nodes_searched() <= mateConfig.max_nodes);
                 }
+#if defined(YANEURAOU_MATE_ENGINE) && !defined(GPS_DFPN_RESEARCH_OPTIONS)
+                {
+                    auto root = std::make_unique<Position>();
+                    const bool valid = !root->set("k8/9/9/9/9/9/9/9/K8 b NLP 1").has_value();
+                    const auto original = root->sfen();
+                    const auto* storage = adapter.storage_.get();
+                    const auto limited = adapter.mate_dfpn(*root, 1500);
+                    tester.test("GPS cycle graph respects the remaining node budget",
+                                valid && limited == Move::none() && adapter.get_nodes_searched() <= 1500
+                                && root->sfen() == original);
+                    const auto complete = adapter.mate_dfpn(*root, 100000);
+                    tester.test("GPS cycle graph proves non-mate and reuses search storage",
+                                valid && complete == Move::null() && adapter.get_pv().empty()
+                                && adapter.cycle_progress_.expanded.load(std::memory_order_relaxed) > 0
+                                && storage && storage == adapter.storage_.get() && root->sfen() == original);
+                    tester.test("GPS mate search after cycle graph clears graph progress",
+                                adapter.mate_dfpn(pos).is_ok()
+                                && adapter.cycle_progress_.expanded.load(std::memory_order_relaxed) == 0);
+                }
+#endif
                 const Move defaultRepetitionMove = adapter.mate_dfpn(pos);
                 const auto defaultRepetitionNodes = adapter.get_nodes_searched();
                 mateConfig.repetition = Mate::Dfpn::MateRepetitionPolicy::Twofold;
@@ -12814,6 +12834,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     adapter.set_config(noMateConfig);
                     for (std::size_t workers : {std::size_t(1), std::size_t(4)}) {
                         adapter.set_parallel_executor(workers, adapterExecutor);
+#if defined(YANEURAOU_MATE_ENGINE) && !defined(GPS_DFPN_RESEARCH_OPTIONS)
+                        // グラフで全王手への反証を確認したときだけ不詰とする。
+                        noMateConfig.need_pv = true;
+                        adapter.set_config(noMateConfig);
+                        noMateCrossCheck &= adapter.mate_dfpn(*checkedNoMate) == Move::null()
+                            && witnessOk && adapter.get_nodes_searched() <= noMateConfig.max_nodes
+                            && checkedNoMate->sfen() == original;
+                        // leaf用にはグラフを起動しない。手数内の反証だけでは不詰を確定しない。
+                        noMateConfig.need_pv = false;
+                        adapter.set_config(noMateConfig);
+#endif
                         const auto result = adapter.mate_dfpn(*checkedNoMate);
                         noMateCrossCheck &= result == Move::none() && adapter.incomplete_reason()
                             && std::string(adapter.incomplete_reason()).find("repetition") != std::string::npos
@@ -12823,7 +12854,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     adapter.set_config(mateConfig);
                     adapter.set_parallel_executor(4, adapterExecutor);
                 }
-                tester.test("GPS unresolved cycle stays unknown despite bounded history refutation", noMateCrossCheck);
+                tester.test("GPS cycle requires a complete refutation beyond bounded history", noMateCrossCheck);
                 SharedMateTable sharedTerminals(1024, 16);
                 adapter.set_shared_mate_table(&sharedTerminals);
                 mateConfig.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
