@@ -953,6 +953,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS board occupancy tags survive collisions, GC and reuse", ok);
         }
         {
+            BoundedArena arena(1024 * 1024);
+            BoundedBoardMap<RecordList, HASH_KEY, BoardSignatureHash> map(&arena, 4097, true);
+            // 全組と語境界をまたいで挿入し、GCで隣のバケットの印が消えないことを確認する。
+            bool ok = true;
+            for (unsigned i = 0; i < 64; ++i) {
+                const HASH_KEY key((u64(i / 16) << 32) | i);
+                ok &= map.get_or_create(key) && !map.definitely_empty(key);
+                ok &= map.definitely_empty(HASH_KEY((u64((i / 16 + 1) % 4) << 32) | i));
+            }
+            unsigned visited = 0;
+            map.erase_if([&](const RecordList&) { return ++visited % 2 == 0; });
+            ok &= visited == 64 && map.size() == 32;
+            for (unsigned i = 0; i < 64; ++i) {
+                const HASH_KEY key((u64(i / 16) << 32) | i);
+                ok &= map.definitely_empty(key) == bool(i % 2);
+                ok &= bool(map.find(key)) == !(i % 2);
+            }
+            tester.test("GPS board occupancy preserves adjacent tags across word boundaries", ok);
+        }
+        {
             std::mutex mutex;
             std::atomic<std::size_t> used{0};
             BoundedArena arena(1024 * 1024, &used);
