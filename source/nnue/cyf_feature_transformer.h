@@ -1283,6 +1283,8 @@ class FeatureTransformer {
                         }, emit);
                     }
                 } else {
+                    // 複数手の途中だけ駒があった升は、更新前後のどちらでも空なので除外する。
+                    if constexpr (CopyBoard) dirty &= occ | pos.pieces();
                     changed_edges(pos, dirty, occ, [&](Square sq) {
                         return CopyBoard || dirty.test(sq) ? original[sq] : pos.piece_on(sq);
                     }, emit);
