@@ -14,7 +14,11 @@ struct SmoothDisproof {
     U residual = 0;
 
     static U cost(U d, U p) {
-        return d <= 1 ? d : U((W(d)*d - 1) / (2*(d + W(p)*3)) + 1);
+        if (d <= 1) return d;
+        // 分子が分母より小さい王手は寄与が1と確定し、整数除算を省ける。
+        const W numerator = W(d)*d - 1;
+        const W denominator = 2*(d + W(p)*3);
+        return numerator < denominator ? 1 : U(numerator / denominator + 1);
     }
     void add(U d, U p) {
         const U c = cost(d, p);
