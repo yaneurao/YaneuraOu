@@ -45,8 +45,10 @@ class HistoryBoundedProof {
     // GPSdfpn の最短探索専用。根以前の履歴は呼び出し側で処理済み。
     // 浅い反復で全初手を反証済みなら、根では最初の証明で打ち切れる。
     ProofLine shortest(Position& pos, int depth, std::uint64_t limit,
-                       const std::atomic<bool>* stop, std::atomic<std::uint64_t>* progress) {
+                       const std::atomic<bool>* stop, std::atomic<std::uint64_t>* progress,
+                       bool intended = false) {
         const std::vector<ExactHistoryPosition> root{ExactHistoryPosition(pos)};
+        intended_ = intended;
         twofold_ = true;
         exactHistory_.set_twofold_search(true);
         ProofLine line{ProofLineStatus::MissingProof, {}};
@@ -62,6 +64,7 @@ class HistoryBoundedProof {
         base_ = 0;
         exactHistory_.set_twofold_search(false);
         refutations_.clear();
+        intended_ = false;
         twofold_ = false;
         return line;
     }
@@ -263,7 +266,8 @@ class HistoryBoundedProof {
                         return {ProofLineStatus::MissingProof, {}};
                     }
             }
-            if (!attacking && pos.is_mated()) return {ProofLineStatus::Complete, {}};
+            if (!attacking && pos.is_mated())
+                return {ProofLineStatus::Complete, {}, intended_ && pos.hand_of(attack_) == HAND_ZERO};
             reached_boundary_ = true;
             return {ProofLineStatus::MissingProof, {}};
         }
@@ -295,7 +299,8 @@ class HistoryBoundedProof {
                 if (has_tree_hint) ++tree_hint_uses_;
             }
         }
-        if (!attacking && first == last) return {ProofLineStatus::Complete, {}};
+        if (!attacking && first == last)
+            return {ProofLineStatus::Complete, {}, intended_ && pos.hand_of(attack_) == HAND_ZERO};
 #if defined(YANEURAOU_MATE_ENGINE)
         if (pos.remaining_state_capacity() == 0) return {ProofLineStatus::PlyLimit, {}};
 #endif // defined(YANEURAOU_MATE_ENGINE)
@@ -376,9 +381,9 @@ class HistoryBoundedProof {
             int childRemaining = remaining - 1;
             if (attacking && best.status == ProofLineStatus::Complete)
             {
-                // 同じ長さの別解は不要。既に得た手順より短い詰みだけを探す。
-                // 1手詰めは下で即時返却するため、ここで負にはならない。
-                childRemaining = std::min(childRemaining, static_cast<int>(best.moves.size()) - 2);
+                // 駒余りなら、同じ長さで持駒を使い切れる別解も調べる。
+                const int reduction = intended_ && !best.no_surplus ? 1 : 2;
+                childRemaining = std::min(childRemaining, static_cast<int>(best.moves.size()) - reduction);
             }
             auto child = search(pos, childRemaining, ply + 1, has_line_hint && move == hint_move, child_node);
             const bool left = exact_history_ ? exactHistory_.leave() : history_.leave();
@@ -399,18 +404,25 @@ class HistoryBoundedProof {
                 continue;
             }
             child.moves.insert(child.moves.begin(), move);
+            // 同手数・同じ駒余り条件なら、玉方は王手駒を取る応手を優先する。
+            // それ以外は生成順を維持する。作意そのものを保証する規則ではない。
+            const auto takes_checker = [&](Move m) { return pos.checkers().test(m.to_sq()); };
+            const bool prefer = intended_ && child.moves.size() == best.moves.size()
+                && (child.no_surplus != best.no_surplus ? child.no_surplus
+                    : !attacking && takes_checker(move) && !takes_checker(best.moves.front()));
             if (best.status != ProofLineStatus::Complete
-                || (attacking ? child.moves.size() < best.moves.size() : child.moves.size() > best.moves.size()))
+                || (attacking ? child.moves.size() < best.moves.size() : child.moves.size() > best.moves.size())
+                || prefer)
             {
                 best = std::move(child);
                 // 根の各候補は玉方の全応手を確認済み。より短い別解の確認前でも詰む初手として保持できる。
                 if (best_proven_ && attacking && remaining == root_plies_)
                     *best_proven_ = best.moves;
-                if (stop_at_first_mate_ && attacking && remaining == root_plies_)
+                if (stop_at_first_mate_ && attacking && remaining == root_plies_ && (!intended_ || best.no_surplus))
                     return best;
             }
             // 1手より短い詰みはないため、他の未確定候補を待たずに最短と確定できる。
-            if (attacking && best.moves.size() == 1) return best;
+            if (attacking && best.moves.size() == 1 && (!intended_ || best.no_surplus)) return best;
         }
         return unresolvedCycle ? ProofLine{ProofLineStatus::Cycle, {}} : best;
     }
@@ -429,6 +441,7 @@ class HistoryBoundedProof {
         bool boundary = false;
     };
     std::vector<Refutation> refutations_;
+    bool intended_ = false;
     bool twofold_ = false, reached_boundary_ = false;
     std::uint64_t base_ = 0;
     bool exact_history_ = false;

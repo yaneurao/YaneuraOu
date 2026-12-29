@@ -254,7 +254,8 @@ namespace Mate::Dfpn
 	// AnyMate: 詰む初手を優先。PVの受けは最長とは限らず、PVの長さを詰み手数として保証しない。
 	// PreferShort: 制限内で短い詰みも探す。
 	// OptimalLine: 攻方最短・玉方最長の手順を証明する。
-	enum class MateGoal { AnyMate, PreferShort, OptimalLine };
+	// IntendedLine: 同手数なら攻方の持駒が残らない手順を優先する。
+	enum class MateGoal { AnyMate, PreferShort, OptimalLine, IntendedLine };
 	// Legacyは従来ソルバー固有の判定。FromRootでも探索中の千日手は判定する。
 	enum class MateHistoryPolicy { Legacy, FromRoot, IncludePrior };
 	// SolverDefaultは各ソルバーの既定値を使う。

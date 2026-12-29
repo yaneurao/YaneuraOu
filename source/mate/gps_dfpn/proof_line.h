@@ -25,6 +25,7 @@ enum class ProofLineStatus { NotMate, Complete, MissingProof, InvalidMove, PlyLi
 struct ProofLine {
     ProofLineStatus status = ProofLineStatus::NotMate;
     std::vector<Move> moves;
+    bool no_surplus = false;  // IntendedLine で詰上がりの攻方持駒が空なら true。
 };
 
 // 手順復元で同じ選択を繰り返すか調べるための状態。

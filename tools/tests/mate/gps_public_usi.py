@@ -70,7 +70,7 @@ def main():
             raise AssertionError(f'unexpected public solver choices: {solver}')
         if not solver[0].startswith('option name SolverType type combo default GPSdfpn var '):
             raise AssertionError(f'unexpected solver default: {solver}')
-        if 'option name MateGoal type combo default AnyMate var AnyMate var OptimalLine' not in lines:
+        if 'option name MateGoal type combo default AnyMate var AnyMate var OptimalLine var IntendedLine' not in lines:
             raise AssertionError('unexpected mate goal default')
         send('setoption name USI_Hash value 8')
         send('setoption name Threads value 1')
