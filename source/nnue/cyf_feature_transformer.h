@@ -522,6 +522,7 @@ class FeatureTransformer {
 
     // Separate row types allow the tile kernel to sign-extend only i8 rows.
     // A full refresh has 40 piece slots, eight targets per non-king and two EK rows.
+    static constexpr int PieceCapacity = 40 + (CanPackThreat ? 2 : 0);
     template<class T, int Capacity>
     struct Rows {
         const T* data[Capacity];
@@ -543,14 +544,26 @@ class FeatureTransformer {
 #else
             constexpr unsigned stride = CacheLineSize;
 #endif
-            for (unsigned offset = 0; offset < width * sizeof(T); offset += stride)
-                _mm_prefetch(reinterpret_cast<const char*>(row) + offset, _MM_HINT_T0);
+#if defined(USE_AVX512) && defined(USE_VNNI) && defined(NNUE_CYF_SYMDEDUP) && defined(__clang__)
+            // FT2304の駒配置行では両半分の先頭256列を先に使う。
+            // 各半分の先頭512列だけを先読みし、残りはCPUの連続読み出しに任せる。
+            if constexpr (CanPackThreat && HalfDimensions == 2304 && Capacity == PieceCapacity)
+            {
+                constexpr unsigned half = HalfDimensions / 2;
+                for (unsigned start : {0u, half, PackedWidth / 2u, half + PackedWidth / 2u})
+                    for (unsigned offset = start; offset < start + PackedWidth / 2; offset += stride)
+                        _mm_prefetch(reinterpret_cast<const char*>(row) + offset, _MM_HINT_T0);
+            }
+            else
+#endif
+                for (unsigned offset = 0; offset < width * sizeof(T); offset += stride)
+                    _mm_prefetch(reinterpret_cast<const char*>(row) + offset, _MM_HINT_T0);
 #endif
             data[count++] = row;
         }
     };
     struct RowSet {
-        Rows<PieceWeight, 40 + (CanPackThreat ? 2 : 0)> piece;
+        Rows<PieceWeight, PieceCapacity> piece;
         Rows<i8, 38 * 8 + 2> extra;
     };
 #if defined(USE_AVX512) && defined(NNUE_CYF_SYMDEDUP)
