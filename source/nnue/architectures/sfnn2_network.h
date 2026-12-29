@@ -71,6 +71,15 @@ struct Sfnn2Network {
     static constexpr usize NnzDimensions = SupportsNnz ? InputDims : 1024;
     static constexpr bool SupportsPackedLater = SupportsNnz && (Hidden2Dims == 32 || Hidden2Dims == 64);
 
+#if defined(USE_AVX2) || defined(USE_AVX512)
+    void prefetch_first() const {
+        // FT2304の第1層はスタックごとに36 KiB。FTの差分更新と先頭2 KiBの読み込みを重ねる。
+        if constexpr (SupportsNnz && InputDims == 2304 && Hidden2Dims == 64)
+            for (usize i = 0; i < 2048; i += 2 * CacheLineSize)
+                _mm_prefetch(reinterpret_cast<const char*>(packedW1.data()) + i, _MM_HINT_T0);
+    }
+#endif
+
     bool read_parameters(std::istream& stream) {
         std::array<i8, SupportsNnz ? usize(Hidden1Dims) * InputDims : 0> firstScratch;
         std::array<i8, SupportsPackedLater ? usize(Hidden2Dims) * Hidden1Dims * 2 : 0> secondScratch;

@@ -1226,6 +1226,9 @@ bool Network::read_parameters(std::istream& stream, std::string& netDescription)
 #if defined(NNUE_SFNN2) && defined(NNUE_CYF) && !defined(NNUE_SFNN2_GENERIC) && (defined(USE_AVX512) || defined(USE_AVX2))
         const NetworkArchitecture::OutputType* output;
         if constexpr (NetworkArchitecture::SupportsNnz) {
+#if defined(NNUE_CYF_SYMDEDUP)
+            network.network[bucket].prefetch_first();
+#endif
 #if defined(USE_AVX512) && defined(USE_VNNI) && defined(NNUE_CYF_SYMDEDUP)
             if constexpr (NetworkArchitecture::SupportsDirectFT) {
                 network.featureTransformer.ensure_accumulator(pos, refresh, state, refreshTable);
