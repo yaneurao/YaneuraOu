@@ -783,7 +783,7 @@ class FeatureTransformer {
     }
 
     // In the packed layout EK and piece rows span both halves. Specialize
-    // the common one- and two-row deltas once, outside the tile loops.
+    // the common row counts once, outside the tile loops.
     template<int RowsChanged = 0>
     static void accumulate_packed(i16* dst, const i16* base, const RowSet& added, const RowSet& removed) {
         constexpr int width = PackedWidth / 2;
@@ -868,6 +868,11 @@ class FeatureTransformer {
                     accumulate_packed<1>(dst, base, added, removed);
                 else if (added.piece.count == 2 && removed.piece.count == 2)
                     accumulate_packed<2>(dst, base, added, removed);
+#if defined(USE_AVX512) && defined(USE_VNNI) && defined(NNUE_CYF_SYMDEDUP)
+                // FT2304では差分3行が累積更新の約1割を占める。AVX2では汎用処理が速かった。
+                else if (HalfDimensions == 2304 && added.piece.count == 3 && removed.piece.count == 3)
+                    accumulate_packed<3>(dst, base, added, removed);
+#endif
                 else
 #endif
                     accumulate_packed(dst, base, added, removed);
@@ -890,12 +895,13 @@ class FeatureTransformer {
     template<int Count, int Width = HalfDimensions>
     static void accumulate_common(i16* dst, const i16* parent,
                                   const RowSet& added, const RowSet& removed, unsigned start = 0) {
+        static_assert(Count >= 1 && Count <= 3);
         const i8* a0 = added.piece.data[0];
         const i8* r0 = removed.piece.data[0];
 #if defined(USE_AVX512)
-        // 駒を取るときは2行目の重みのアドレスもループ外で取得する。
-        const i8* a1 = Count == 2 ? added.piece.data[1] : nullptr;
-        const i8* r1 = Count == 2 ? removed.piece.data[1] : nullptr;
+        // 2行以上の差分では2行目の重みのアドレスもループ外で取得する。
+        const i8* a1 = Count >= 2 ? added.piece.data[1] : nullptr;
+        const i8* r1 = Count >= 2 ? removed.piece.data[1] : nullptr;
 #endif
         // Processing four vectors as a Stockfish-style tile averaged 1,309,518
         // NPS versus 1,315,340 here on c8a (bench 1024 1, AVX512VNNI,
@@ -904,13 +910,15 @@ class FeatureTransformer {
         // 4ベクトルをまとめる案はc8aの計測で改善を確認できず、現行を維持。
         for (unsigned i = start; i < start + Width; i += Lanes) {
             auto v = plus(minus(load(parent + i), load(r0 + i)), load(a0 + i));
-            if constexpr (Count == 2)
+            if constexpr (Count >= 2)
 #if defined(USE_AVX512)
                 v = plus(minus(v, load(r1 + i)), load(a1 + i));
 #else
                 v = plus(minus(v, load(removed.piece.data[1] + i)),
                          load(added.piece.data[1] + i));
 #endif
+            if constexpr (Count >= 3)
+                v = plus(minus(v, load(removed.piece.data[2] + i)), load(added.piece.data[2] + i));
             store(dst + i, v);
         }
     }
