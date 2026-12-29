@@ -137,7 +137,7 @@ class RecordList {
     RecordList(const RecordList&) = delete;
     RecordList& operator=(const RecordList&) = delete;
     RecordList(RecordList&& other) noexcept :
-        first_(other.first_), records_(std::move(other.records_)), extras_(std::move(other.extras_)) {
+        records_(std::move(other.records_)), first_(other.first_), extras_(std::move(other.extras_)) {
         if (first_ && first_->extended)
             for (auto& entry : extras_)
                 if (entry.owner == &*other.first_) entry.owner = &*first_;
@@ -295,8 +295,9 @@ class RecordList {
     }
 
    private:
-    std::optional<StoredRecord> first_;
+    // 盤面キーの直後に追加記録へのリンクを置き、持駒の走査を始められるようにする。
     Records records_;
+    std::optional<StoredRecord> first_;
     // 65手目以降の印がある記録だけを保持する。通常の記録には拡張ポインターを置かない。
     Extras extras_;
 };
