@@ -1054,6 +1054,9 @@ class FeatureTransformer {
                 closest = i;
                 distance = n;
                 dirty = changed;
+                // 同点なら先の候補を使うので、盤面差が0なら次の候補は不要。持ち駒は呼び出し側で照合する。
+                if constexpr (Lanes == 32 && CanPackThreat && HalfDimensions == 2304)
+                    if (n == 0) break;
             }
         }
         hit = distance <= 14;
