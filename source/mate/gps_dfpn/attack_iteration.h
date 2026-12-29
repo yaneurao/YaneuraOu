@@ -14,6 +14,7 @@
 #include "grouped_contribution.h"
 #include "grouped_move.h"
 #include "threshold.h"
+#include "smooth_sum.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -55,7 +56,7 @@ inline std::uint32_t attack_frontier_proof_average(const AttackNode& node) {
 // blockedは履歴付き研究経路のみ。印の子も集計に残すが、再帰対象には選ばない。
 // 局面表だけを使う探索では、本家と同じく候補の集計は１組で足りる。
 // 履歴付き探索の除外手・研究用の合流判定を子ごとに調べずに済むようにする。
-template<bool PositionOnly = false, bool FixedOnly = PositionOnly, bool WeakDisproof = false>
+template<bool PositionOnly = false, bool FixedOnly = PositionOnly, bool Smooth = false>
 inline AttackIteration select_attack_iteration(const Position& pos, const AttackNode& node,
                                                 const PathEncoding& path, ProofDisproof threshold,
                                                 std::uint32_t proof_average, std::uint64_t nodes,
@@ -69,14 +70,14 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
     // 超過時は先頭から通常の添字で走査し、境界をまたぐ成・不成も同じ順で扱う。
     if constexpr (FixedOnly)
         if (node.children.size() > ChildFixedCapacity)
-            return select_attack_iteration<PositionOnly, false, WeakDisproof>(
+            return select_attack_iteration<PositionOnly, false, Smooth>(
               pos, node, path, threshold, proof_average, nodes, node_limit, first_iteration,
               parent_distance, blocked, use_working, defer_unpromoted, study_visited, study_dag, study_long_checks, policy);
     AttackIteration out;
     out.next_index = node.children.size();
     out.threshold = threshold;
-    // WPNSでは合流の印を集計に使わない。拡張領域の複製も避ける。
-    if constexpr (!WeakDisproof)
+    // Smoothでは合流の印を集計に使わない。拡張領域の複製も避ける。
+    if constexpr (!Smooth)
         out.dag_moves = study_dag ? *study_dag : node.record.dag_moves;
     if (node.status != AttackNodeStatus::Ready || node.children.size() > MAX_MOVES
         || threshold.is_final() || threshold.proof() >= ProofDisproof::PROOF_LIMIT
@@ -96,11 +97,11 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         return out;
     ChildSelection selection(node.record.min_pdp, node.children.size(), policy.worker);
     std::uint32_t freeProof = node.record.min_pdp;
+    SmoothDisproof smooth;
     std::size_t freeIndex = node.children.size();
     ChildSelection available(node.record.min_pdp, node.children.size());
     LongCheckContributions long_checks;
     std::uint64_t dag_max = 0;
-    std::uint32_t max_disproof = 0, active = 0;
     // この巡回中は solved が変わらないので、先頭64手は本家と同じビット判定にする。
     // 64手目の印が拡張領域にある場合も low_bits() で取り出せる。
     const auto solved = node.record.solved.low_bits();
@@ -122,7 +123,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                 if ((!previous.is_promote() || child.move.is_promote())
                     && !(node.allow_duplicate_moves && previous == child.move))
                     return out;
-                if (!WeakDisproof && (!exactHistory || study_visited)) {
+                if (!Smooth && (!exactHistory || study_visited)) {
                     // 本家同様、隣接する成り・不成の印をまとめて立てる。
                     // 64手目と65手目にまたがる組からは拡張領域も使う。
                     if (i < 64)
@@ -180,15 +181,14 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                 }
                 if (child_path)
                     out.max_child_distance = std::max(out.max_child_distance, child_path->distance);
-                // WPNSでは合流を個別に分類せず、最大の反証数以外は各1と数える。
+                // Smoothでは合流を個別に分類せず、反証数の寄与を割り引く。
                 // 経路上の循環と解決済みの手はここに来ない。
-                if constexpr (WeakDisproof) {
+                if constexpr (Smooth) {
                     if (policy.split_moves && !child.state.working && proof < freeProof) {
                         freeProof = proof;
                         freeIndex = i;
                     }
-                    max_disproof = std::max(max_disproof, disproof);
-                    ++active;
+                    smooth.add(disproof, proof);
                 }
                 else if (child_path || (study_visited && study_visited->test(i)))
                 {
@@ -219,16 +219,15 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
     out.second = blocked ? available.second() : selection.second();
     out.next_index = blocked ? available.next_index() : selection.next_index();
     auto sum = selection.sum() + long_checks.adjustment() + dag_max;
-    const auto others = active ? active - 1 : 0;
-    if constexpr (WeakDisproof)
-        sum = std::uint64_t(max_disproof) + others;
+    if constexpr (Smooth)
+        sum = smooth.total();
     if (first_iteration && sum >= threshold.disproof() && sum > 100)
     {
         if (sum + 1 >= ProofDisproof::DISPROOF_LIMIT)
             return out;
         out.threshold = ProofDisproof(threshold.proof(), static_cast<std::uint32_t>(sum + 1));
     }
-    sum = restrict_sum(sum, out.minimum, RootDisproofThreshold);
+    if constexpr (!Smooth) sum = restrict_sum(sum, out.minimum, RootDisproofThreshold);
     out.disproof_sum = sum;
     if (out.next_index >= node.children.size() && blocked && selection.next_index() < node.children.size())
         out.status = AttackIterationStatus::Blocked;
@@ -245,7 +244,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         // 深い攻方で最小の手を別のワーカーが読んでいれば、証明数が近い
         // 未担当の王手を補助ワーカーに回す。親に戻す最小値と次点は変えない。
         auto second = out.second;
-        if constexpr (WeakDisproof) {
+        if constexpr (Smooth) {
             if (freeIndex < node.children.size() && freeProof <= out.minimum + 2
                 && freeProof < out.threshold.proof() && freeProof < node_limit - nodes
                 && node.children[out.next_index].state.working) {
@@ -256,11 +255,18 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         }
         const auto child = node.children[out.next_index];
         const auto& chosen = child.state;
-        // WPNSでは選択した子によらず最大値を戻す。restrict_sumで集計が
-        // 圧縮された場合も、その分だけ子の閾値を広げて再選択の停滞を防ぐ。
-        out.child_threshold = attack_child_threshold(out.threshold, second, policy.margin(second, proof_average),
-                                                    int(out.next_index) == policy.preferred && chosen.record.node_count == 0 ? 0 : chosen.proof_cost, sum,
-                                                    WeakDisproof ? max_disproof : chosen.record.proof_disproof.disproof());
+        const auto cost = int(out.next_index) == policy.preferred && chosen.record.node_count == 0
+                        ? 0 : chosen.proof_cost;
+        const auto d = chosen.record.proof_disproof.disproof();
+        const auto margin = policy.margin(second, proof_average);
+        if constexpr (Smooth) {
+            // 未担当の手に切り替えたときも、集計時と同じ補正後の証明数を使う。
+            const auto p = out.next_index == freeIndex ? freeProof : out.minimum;
+            out.child_threshold = attack_child_threshold_with(out.threshold, second, margin, cost, sum,
+              [&](std::uint32_t limit) { return smooth.bound(limit, d, p); });
+        }
+        else
+            out.child_threshold = attack_child_threshold(out.threshold, second, margin, cost, sum, d);
         out.status = out.child_threshold ? AttackIterationStatus::Descend
                                          : AttackIterationStatus::Unsupported;
     }

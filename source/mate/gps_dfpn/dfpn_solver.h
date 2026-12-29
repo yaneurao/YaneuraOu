@@ -1857,8 +1857,8 @@ class BasicDfpnSolver {
             }
             // 通常のGPSdfpnでは王手の合流による反証数の膨張を抑える。
             // OSL照合用の探索は従来の合流判定を使う。
-            auto select = [&](auto weak) {
-                return select_attack_iteration<true, true, decltype(weak)::value>(
+            auto select = [&](auto smooth) {
+                return select_attack_iteration<true, true, decltype(smooth)::value>(
                   pos, node, path, threshold, average, nodes_, limit_, first,
                   visit.path_record().distance, nullptr, bool(working), false, nullptr, nullptr, false, policy);
             };
