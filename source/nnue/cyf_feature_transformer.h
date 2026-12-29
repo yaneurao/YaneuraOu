@@ -346,7 +346,17 @@ class FeatureTransformer {
         // Stockfish FullThreats の lut1 と同じく、駒の組と正規化後の from < to で引く。
         // 将棋では同種でも利きが一方向の場合があるため、逆向きの利きも照合する。
         u16 exclude[PieceCount * PieceCount][2]{};
-        u16 reverse[SQ_NB][SQ_NB]{};
+        // 順方向の利きが通っていれば、逆方向の利きは駒の種類と相対位置だけで決まる。
+        // 筋差・段差は各々 -8～8。1筋を17升として差を取り、144を足して0～288に収める。
+        u16 reverse[17 * 17]{};
+        static int delta(Square from, Square to) {
+            static constexpr auto padded = [] {
+                std::array<u8, SQ_NB> sq{};
+                for (int i = 0; i < SQ_NB; ++i) sq[i] = u8(17 * (i / 9) + i % 9);
+                return sq;
+            }();
+            return 144 + padded[from] - padded[to];
+        }
 #endif
         ThreatTable() {
             for (Color c : {BLACK, WHITE})
@@ -371,7 +381,7 @@ class FeatureTransformer {
                     // 順方向の利きがあるので、逆方向にも途中の遮蔽物はない。
                     for (Square to = SQ_ZERO; to < SQ_NB; ++to) {
                         auto sources = Attacks::attacks_bb(target, to, Bitboard(0));
-                        while (sources) reverse[sources.pop_lsb()][to] |= bit;
+                        while (sources) reverse[delta(sources.pop_lsb(), to)] |= bit;
                     }
                     for (int a = 0; a < PIECE_NB; ++a) {
                         const int ac = piece_class(Piece(a));
@@ -551,7 +561,7 @@ class FeatureTransformer {
         const auto f = ctx.squares[from], t = ctx.squares[to];
 #if defined(NNUE_CYF_SYMDEDUP)
         // 逆方向の利き判定は元の盤面の駒番号と升を使う。
-        if (table.reverse[from][to] & table.exclude[pair][f < t]) return;
+        if (table.reverse[ThreatTable::delta(from, to)] & table.exclude[pair][f < t]) return;
 #endif
         constexpr unsigned swap = piece_pair(PIECE_WHITE, PIECE_WHITE);
         const auto oriented = pair ^ (ctx.perspective == WHITE ? swap : 0);
