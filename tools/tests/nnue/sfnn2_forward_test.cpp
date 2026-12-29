@@ -351,6 +351,8 @@ int main(int argc, char** argv) {
     check_activation_boundaries<1536, 64>();
     check_forward<1024, 16, 32>(rng, 200);
     check_forward<1536, 16, 64>(rng, 100);
+    check_forward<2304, 16, 64>(rng, 100);
+    check_forward<4096, 16, 64>(rng, 20);
     check_forward<66, 3, 5>(rng, 200);
     check_forward<128, 7, 5>(rng, 100);
     check_forward<128, 17, 33>(rng, 100);

@@ -63,7 +63,8 @@ struct Sfnn2Network {
     static constexpr usize BufferSize = sizeof(Buffer);
     static constexpr u32 get_hash_value() { return 0x32534e4eu; }
 #if defined(USE_AVX512) || defined(USE_AVX2)
-    static constexpr bool SupportsNnz = (InputDims == 1024 || InputDims == 1536) && Hidden1Dims == 16 && GroupCount == 1;
+    static constexpr bool SupportsNnz = InputDims >= 1024 && InputDims <= 4096 && InputDims % 256 == 0
+                                     && Hidden1Dims == 16 && GroupCount == 1;
 #else
     static constexpr bool SupportsNnz = false;
 #endif

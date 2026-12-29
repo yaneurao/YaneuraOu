@@ -49,7 +49,7 @@ class FeatureTransformer {
     static constexpr u32 get_hash_value() { return 0x5f134ab8u; }
 
 #if defined(NNUE_SFNN2) && defined(NNUE_CYF_THREATFULL)
-    static constexpr bool CanPackThreat = HalfDimensions == 1536;
+    static constexpr bool CanPackThreat = HalfDimensions >= 1024 && HalfDimensions % 256 == 0;
 #else
     static constexpr bool CanPackThreat = false;
 #endif
@@ -737,7 +737,7 @@ class FeatureTransformer {
     }
 #endif
 
-    // FTの各半分は先頭256列だけにThreatが加わる。残る512列は駒配置とEKのみ。
+    // Threat幅512の圧縮時は、FTの各半分の先頭256列にだけThreatが加わる。残りは駒配置とEKのみ。
     template<int Width, bool WithThreat, int count = Regs, int RowsChanged = 0, bool Packed = false>
     static void accumulate_span(i16* dst, const i16* base, const RowSet& added,
                                 const RowSet& removed, unsigned start, unsigned threatStart) {
@@ -780,6 +780,8 @@ class FeatureTransformer {
     static void accumulate_packed(i16* dst, const i16* base, const RowSet& added, const RowSet& removed) {
         constexpr int width = PackedWidth / 2;
         constexpr int tail = HalfDimensions / 2 - width;
+        // FT幅が256の倍数なら残りは128列単位。FT2304では各半分に896列が残る。
+        constexpr int tailRegs = tail % (Regs * Lanes) == 0 ? Regs : 128 / Lanes;
         constexpr int count = std::min(Regs, width / Lanes);
 #if defined(USE_AVX512) && defined(NNUE_SFNN2)
         // Keep both Threat spans in registers. Each packed row is consumed
@@ -814,7 +816,7 @@ class FeatureTransformer {
                 accumulate_common<RowsChanged, tail>(dst, base, added, removed, offset);
             else
 #endif
-                accumulate_span<tail, false>(dst, base, added, removed, offset, 0);
+                accumulate_span<tail, false, tailRegs>(dst, base, added, removed, offset, 0);
         }
     }
 
