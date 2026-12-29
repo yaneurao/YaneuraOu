@@ -730,8 +730,13 @@ class FeatureTransformer {
             const auto* a = reinterpret_cast<const TileVec*>(rows.data[i] + offset);
             UNROLLED_FOR (unsigned r = 0; r < Count; r += 2) {
                 const auto x = a[r / 2];
-                update(r, _mm256_srai_epi16(_mm256_unpacklo_epi8(zero, x), 8),
-                          _mm256_srai_epi16(_mm256_unpackhi_epi8(zero, x), 8));
+                // FT2304では余った1行もゼロと組にして、2行更新と同じ積和命令で符号拡張する。
+                if constexpr (HalfDimensions == 2304)
+                    update(r, _mm256_maddubs_epi16(ones, _mm256_unpacklo_epi8(x, zero)),
+                              _mm256_maddubs_epi16(ones, _mm256_unpackhi_epi8(x, zero)));
+                else
+                    update(r, _mm256_srai_epi16(_mm256_unpacklo_epi8(zero, x), 8),
+                              _mm256_srai_epi16(_mm256_unpackhi_epi8(zero, x), 8));
             }
         }
     }
