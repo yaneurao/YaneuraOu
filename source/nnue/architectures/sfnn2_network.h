@@ -251,13 +251,28 @@ struct Sfnn2Network {
         static_assert(SupportsDirectFT && PackedFirstStride == 64);
         auto& b = *reinterpret_cast<Buffer*>(buffer);
         __m512i sums[4]{};
+#if defined(__clang__) && !defined(_MSC_VER) && defined(NNUE_CYF_SYMDEDUP)
+        // Clang 19は一部の定数添字を2段のシャッフルに展開する。
+        // FT2304では先頭以外の添字をレジスタに保持し、vpermd 1命令で複製する。
+        __m512i indices[16];
+        if constexpr (InputDims == 2304) {
+            UNROLLED_FOR (int k = 0; k < 16; ++k) {
+                indices[k] = _mm512_set1_epi32(k);
+                if (k != 0) asm("" : "+v"(indices[k]));
+            }
+        }
+#endif
         for (IndexType p = 0; p < 2; ++p) {
             const auto* a = p ? them : us;
             for (IndexType j = 0; j < InputDims / 2; j += 64) {
                 const auto x = sfnn2_transform(a + j, a + j + InputDims / 2);
                 const auto* weights = packedW1.data() + (p * InputDims / 2 + j) * Hidden1Dims;
                 UNROLLED_FOR (int k = 0; k < 16; ++k) {
-                    const auto v = _mm512_permutexvar_epi32(_mm512_set1_epi32(k), x);
+                    auto index = _mm512_set1_epi32(k);
+#if defined(__clang__) && !defined(_MSC_VER) && defined(NNUE_CYF_SYMDEDUP)
+                    if constexpr (InputDims == 2304) index = indices[k];
+#endif
+                    const auto v = _mm512_permutexvar_epi32(index, x);
                     const auto w = _mm512_loadu_si512(weights + PackedFirstStride * k);
                     SIMD::m512_add_dpbusd_epi32(sums[k % 4], v, w);
                 }
