@@ -270,6 +270,12 @@ class FeatureTransformer {
         static_assert(Width == HalfDimensions && HalfDimensions % (4 * OutputChunkSize) == 0);
         constexpr IndexType NumOutputChunks = HalfDimensions / 2 / OutputChunkSize;
         auto cursor = nnz.make_cursor(perspective);
+#if defined(USE_AVX2) && !defined(USE_AVX512) && defined(NNUE_CYF_SYMDEDUP) && defined(__clang__)
+        // Accumulator は64バイト境界にあり、FT2304の各視点も同じ境界から始まる。
+        // Clang 19 が32バイトのロードを16バイトずつに分割するのを防ぐ。
+        if constexpr (HalfDimensions == 2304)
+            accumulation = static_cast<const i16*>(__builtin_assume_aligned(accumulation, 32));
+#endif
         const auto* in0 = accumulation;
         const auto* in1 = accumulation + HalfDimensions / 2;
         auto* out = reinterpret_cast<vec_t*>(output + (HalfDimensions / 2) * perspective);
