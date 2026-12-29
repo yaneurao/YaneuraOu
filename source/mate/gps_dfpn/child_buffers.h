@@ -7,6 +7,7 @@
 
 #include "attack_node.h"
 #include "defense_node.h"
+#include "move_success_history.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -15,6 +16,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // transferring the empty fixed arrays between the two views when possible.
 class ChildBuffers {
    public:
+    MoveSuccessHistory::Ratings ratings;
     AttackChildren& attack() {
         assert(attack_.empty());
         if (!attack_.fixed_ && defense_.empty())

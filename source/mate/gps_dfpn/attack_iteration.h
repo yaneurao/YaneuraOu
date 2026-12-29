@@ -149,6 +149,8 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             out.max_child_distance = parent_distance + 1;
 
         ProofDisproof value = child.state.record.proof_disproof;
+        const int score = policy.scores && !value.is_final() && child.state.record.node_count == 0
+                        ? policy.scores[i] : 0;
         std::uint32_t proof = value.proof();
         std::uint32_t disproof = value.disproof();
         // 本家と同じく、循環した子は距離・コスト・合流の集計から外す。
@@ -164,6 +166,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             else
             {
                 // 証明数の幅で加算し、桁あふれは各加算の直後に検出する。
+                proof += std::max(0, -score / 2);
                 proof += child.state.proof_cost;
                 if (proof < value.proof()) return out;
                 if (use_working && policy.use_worker_cost())
@@ -204,7 +207,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             }
         }
         selection.add(i, proof, disproof,
-                      value.disproof());
+                      value.disproof(), score);
         if (blocked && !blocked->test(i))
             available.add(i, proof, disproof, value.disproof());
     }

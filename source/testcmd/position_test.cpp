@@ -6909,6 +6909,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && helper.for_attack(128).margin(100, 7) == 50
                         && helper.margin(100, 7) == 25 && helper.margin(1, 7) == 1
                         && helper.margin(ProofDisproof::PROOF_LIMIT, 7) == ProofDisproof::PROOF_LIMIT / 4);
+            ChildSelection ranked(100, 3);
+            ranked.add(0, 100, 1, 1, 8);
+            tester.test("GPS history cannot promote a sentinel", ranked.next_index() == 3);
+            ranked.add(0, 5, 1, 1, -4);
+            ranked.add(1, 5, 2, 2, 2);
+            ranked.add(2, 6, 1, 1, 8);
+            tester.test("GPS history only breaks ties", ranked.next_index() == 1
+                        && ranked.minimum() == 5 && ranked.second() == 5 && ranked.sum() == 5);
+            MoveSuccessHistory history;
+            MoveSuccessHistory::Ratings ratings;
+            auto rankedPolicy = main;
+            history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+            bool learned = rankedPolicy.scores && rankedPolicy.scores[0] == 0;
+            if (learned) {
+                history.update(ratings, 0, ProofDisproof::loop_detection(), true);
+                history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+                learned &= ratings.scores[0] == 0;
+                for (int i = 0; i < 2048; ++i)
+                    history.update(ratings, 0, ProofDisproof::checkmate(), true);
+                history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+                learned &= ratings.scores[0] > 0;
+                history.reset();
+                history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+                learned &= ratings.scores[0] == 0;
+            }
+            tester.test("GPS move history ages, skips loops and resets between roots", learned);
             ChildSelection first(100, 2), second(100, 2, helper.worker);
             for (auto* selection : {&first, &second}) {
                 selection->add(0, 100, 1, 1);

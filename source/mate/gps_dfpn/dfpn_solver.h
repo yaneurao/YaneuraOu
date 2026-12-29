@@ -365,6 +365,7 @@ class BasicDfpnSolver {
         collection_ = collection;
         table_limits_ = table_limits;
         short_search_ = short_search;
+        move_history_scores_.reset();
         piece_numbers_.reset();
         move_history_.clear();
         // 部分幅で使う直前手の履歴と、OSL生成順の再現用の駒番号を分ける。
@@ -1747,7 +1748,8 @@ class BasicDfpnSolver {
                 }
             }
         }
-        auto& attack_buffer = depth_slot(child_scratch_, depth).attack();
+        auto& buffers = depth_slot(child_scratch_, depth);
+        auto& attack_buffer = buffers.attack();
         auto node = prepare_attack_node(pos, records, paths, path, short_search_.osl_move_order, ordered_moves,
                                         generated_checks ? &*generated_checks : nullptr, nullptr, 0,
                                         Move::none(), PIECE_NB, false, &attack_buffer,
@@ -1835,7 +1837,8 @@ class BasicDfpnSolver {
                     return {DfpnStatus::TableLimit, node.record};
             }
         }
-        const auto policy = child_search_policy().for_attack(depth);
+        auto policy = child_search_policy().for_attack(depth);
+        if (policy.slack) move_history_scores_.rate<true>(pos, node.children, policy, buffers.ratings);
         const auto average = policy.slack ? 1u : attack_frontier_proof_average(node);
         bool first = true;
         while (true)
@@ -1934,6 +1937,8 @@ class BasicDfpnSolver {
             if (next.status == DfpnStatus::Restart) continue;
             if (next.status != DfpnStatus::Complete)
                 return {next.status, node.record};
+            if (policy.scores)
+                move_history_scores_.update(buffers.ratings, index, result_after_move(next.record.proof_disproof, move), true);
             const auto update = update_attack_child(pos, node, index, next.record, child_path);
             if (update == ChildUpdateStatus::Unsupported)
                 return {DfpnStatus::Unsupported, node.record};
@@ -2096,7 +2101,8 @@ class BasicDfpnSolver {
 #else
         const bool sequential_defense = false;
 #endif
-        auto& defense_buffer = depth_slot(child_scratch_, depth).defense();
+        auto& buffers = depth_slot(child_scratch_, depth);
+        auto& defense_buffer = buffers.defense();
         auto node = prepare_defense_node(pos, records, paths, path, short_search_.osl_move_order,
                                          history_order ? &*history_order : nullptr, partial_defense,
                                          generated_escapes ? &*generated_escapes : nullptr,
@@ -2419,7 +2425,8 @@ class BasicDfpnSolver {
                 }
             }
         }
-        const auto policy = child_search_policy().for_defense(depth);
+        auto policy = child_search_policy().for_defense(depth);
+        if (policy.slack) move_history_scores_.rate<false>(pos, node.children, policy, buffers.ratings);
         std::uint64_t average_sum = 0, average_count = 0;
         if (!policy.slack && !defer_grandparent)
             for (const auto& child : node.children)
@@ -2579,6 +2586,8 @@ class BasicDfpnSolver {
             if (next.status == DfpnStatus::Restart) continue;
             if (next.status != DfpnStatus::Complete)
                 return {next.status, node.record};
+            if (policy.scores)
+                move_history_scores_.update(buffers.ratings, index, next.record.proof_disproof, false);
             const auto update = update_defense_child(pos, node, index, next.record, child_path);
             if (update == ChildUpdateStatus::Unsupported)
                 return {DfpnStatus::Unsupported, node.record};
@@ -2654,6 +2663,7 @@ class BasicDfpnSolver {
     PositionRestartSignals* restart_signals_ = nullptr;
     bool invalid_shared_move_ = false;
     TableLimits table_limits_;
+    MoveSuccessHistory move_history_scores_;
     ShortSearchConfig short_search_;
     std::optional<OslPieceNumbers> piece_numbers_;
     std::vector<OslHistoryMove> move_history_;
