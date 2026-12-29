@@ -11,6 +11,7 @@
 #else
 #include <algorithm>
 #include <array>
+#include <type_traits>
 #endif
 
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
@@ -27,16 +28,21 @@ template<usize Dimensions>
 struct NNZInfo {
 
 #if defined(USE_AVX512)
-    unsigned count = 0;
-    // indices of non-zero chunks
-    // 非ゼロチャンクのインデックス。
-    u16 nnz[Dimensions / 4];
 #if defined(NNUE_CYF_SYMDEDUP) && defined(USE_VNNI) && !defined(USE_AVX512ICL)
-    // FT2304では非ゼロの4バイト組を番号と同じ順に詰め、重みと入力を並行して読めるようにする。
     static constexpr bool PackValues = Dimensions == 2304;
-    u32 values[PackValues ? Dimensions / 4 : 1];
 #else
     static constexpr bool PackValues = false;
+#endif
+
+    unsigned count = 0;
+    // indices of non-zero chunks
+    // FT2304のPackValues時は第1層の重みのバイト位置を32bitのまま保存し、
+    // 格納時の16bit変換と内積ループ内の列番号のシフトを省く。
+    static constexpr unsigned IndexStride = PackValues ? 64 : 1;
+    using ChunkIndex = std::conditional_t<PackValues, u32, u16>;
+    ChunkIndex nnz[Dimensions / 4];
+#if defined(NNUE_CYF_SYMDEDUP) && defined(USE_VNNI) && !defined(USE_AVX512ICL)
+    u32 values[PackValues ? Dimensions / 4 : 1];
 #endif
 
     #ifdef USE_AVX512ICL
@@ -58,7 +64,7 @@ struct NNZInfo {
         {
             indices[i] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
             for (u32& m : indices[i])
-                m += i * Dimensions / 8;
+                m = u32((m + i * Dimensions / 8) * IndexStride);
         }
         return indices;
     }();
@@ -92,7 +98,7 @@ struct NNZInfo {
             count += popcount(nnzMask);
             indices = _mm512_add_epi16(indices, increment);
     #else
-            const __m512i increment = _mm512_set1_epi32(16);
+            const __m512i increment = _mm512_set1_epi32(16 * IndexStride);
 
             for (auto neurons : {neurons1, neurons2})
             {
@@ -100,10 +106,13 @@ struct NNZInfo {
                 // ビットマスクから非ゼロ要素のインデックスを集める。
                 const __mmask16 nnzMask = _mm512_test_epi32_mask(neurons, neurons);
                 const __m512i   nnzV    = _mm512_maskz_compress_epi32(nnzMask, indices);
-                _mm512_mask_cvtepi32_storeu_epi16(info.nnz + count, 0xFFFF, nnzV);
-
                 if constexpr (PackValues)
+                {
+                    _mm512_storeu_si512(info.nnz + count, nnzV);
                     _mm512_storeu_si512(info.values + count, _mm512_maskz_compress_epi32(nnzMask, neurons));
+                }
+                else
+                    _mm512_mask_cvtepi32_storeu_epi16(info.nnz + count, 0xFFFF, nnzV);
                 count += popcount(nnzMask);
                 indices = _mm512_add_epi32(indices, increment);
             }

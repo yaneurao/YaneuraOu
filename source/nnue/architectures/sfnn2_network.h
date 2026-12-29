@@ -580,10 +580,11 @@ struct Sfnn2Network {
     void propagate_first_avx512_nnz(const u8* input, i32* output, const NNZInfo<NnzDimensions>& nnz) const {
         __m512i a = _mm512_setzero_si512(), b = a, c = a;
         if constexpr (NNZInfo<NnzDimensions>::PackValues) {
-            // 同じ位置から入力値と重みの列番号を独立に取得する。
+            // 入力値と重みのバイト位置を独立に取得する。
+            static_assert(PackedFirstStride == NNZInfo<NnzDimensions>::IndexStride);
             auto accumulate = [&](unsigned k, __m512i& sum) {
                 const auto x = _mm512_set1_epi32(static_cast<int>(nnz.values[k]));
-                const auto w = _mm512_loadu_si512(packedW1.data() + nnz.nnz[k] * PackedFirstStride);
+                const auto w = _mm512_loadu_si512(packedW1.data() + nnz.nnz[k]);
                 SIMD::m512_add_dpbusd_epi32(sum, x, w);
             };
             unsigned k = 0;
