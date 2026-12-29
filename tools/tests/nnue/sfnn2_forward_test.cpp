@@ -5,6 +5,7 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
+#include <cstring>
 #include <random>
 #include <sstream>
 #include <limits>
@@ -242,6 +243,9 @@ void check_forward(std::mt19937& rng, int trials) {
                 if (packed[4*j] || packed[4*j+1] || packed[4*j+2] || packed[4*j+3])
                     assert(indices[count++] == j);
             assert(nnz.count == count);
+            if constexpr (NNZInfo<Width>::PackValues)
+                for (unsigned k = 0; k < nnz.count; ++k)
+                    assert(std::memcmp(&nnz.values[k], packed.data() + 4 * nnz.nnz[k], 4) == 0);
             assert(*net.propagate(packed.data(), buffer, &nnz) == expected);
 #if defined(USE_VNNI)
             if constexpr (decltype(net)::SupportsDirectFT) {

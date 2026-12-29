@@ -1230,7 +1230,8 @@ bool Network::read_parameters(std::istream& stream, std::string& netDescription)
             network.network[bucket].prefetch_weights();
 #endif
 #if defined(USE_AVX512) && defined(USE_VNNI) && defined(NNUE_CYF_SYMDEDUP)
-            if constexpr (NetworkArchitecture::SupportsDirectFT) {
+            if constexpr (NetworkArchitecture::SupportsDirectFT
+                          && !NNZInfo<NetworkArchitecture::NnzDimensions>::PackValues) {
                 network.featureTransformer.ensure_accumulator(pos, refresh, state, refreshTable);
                 const Color stm = pos.side_to_move();
                 output = network.network[bucket].propagate_direct(

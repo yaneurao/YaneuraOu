@@ -31,6 +31,13 @@ struct NNZInfo {
     // indices of non-zero chunks
     // 非ゼロチャンクのインデックス。
     u16 nnz[Dimensions / 4];
+#if defined(NNUE_CYF_SYMDEDUP) && defined(USE_VNNI) && !defined(USE_AVX512ICL)
+    // FT2304では非ゼロの4バイト組を番号と同じ順に詰め、重みと入力を並行して読めるようにする。
+    static constexpr bool PackValues = Dimensions == 2304;
+    u32 values[PackValues ? Dimensions / 4 : 1];
+#else
+    static constexpr bool PackValues = false;
+#endif
 
     #ifdef USE_AVX512ICL
     alignas(64) static constexpr auto Indices = []() {
@@ -95,6 +102,8 @@ struct NNZInfo {
                 const __m512i   nnzV    = _mm512_maskz_compress_epi32(nnzMask, indices);
                 _mm512_mask_cvtepi32_storeu_epi16(info.nnz + count, 0xFFFF, nnzV);
 
+                if constexpr (PackValues)
+                    _mm512_storeu_si512(info.values + count, _mm512_maskz_compress_epi32(nnzMask, neurons));
                 count += popcount(nnzMask);
                 indices = _mm512_add_epi32(indices, increment);
             }

@@ -579,6 +579,24 @@ struct Sfnn2Network {
 
     void propagate_first_avx512_nnz(const u8* input, i32* output, const NNZInfo<NnzDimensions>& nnz) const {
         __m512i a = _mm512_setzero_si512(), b = a, c = a;
+        if constexpr (NNZInfo<NnzDimensions>::PackValues) {
+            // 同じ位置から入力値と重みの列番号を独立に取得する。
+            auto accumulate = [&](unsigned k, __m512i& sum) {
+                const auto x = _mm512_set1_epi32(static_cast<int>(nnz.values[k]));
+                const auto w = _mm512_loadu_si512(packedW1.data() + nnz.nnz[k] * PackedFirstStride);
+                SIMD::m512_add_dpbusd_epi32(sum, x, w);
+            };
+            unsigned k = 0;
+            for (; k + 2 < nnz.count; k += 3) {
+                accumulate(k, a);
+                accumulate(k + 1, b);
+                accumulate(k + 2, c);
+            }
+            auto sum = _mm512_add_epi32(_mm512_add_epi32(a, b), c);
+            for (; k < nnz.count; ++k) accumulate(k, sum);
+            checked_add_store(sum, b1.data(), output);
+            return;
+        }
         auto add = [&](unsigned index, __m512i& sum) {
             u32 four;
             std::memcpy(&four, input + index * 4, sizeof(four));
