@@ -60,15 +60,19 @@ class ChildSelection {
         selected_(child_count), child_count_(child_count),
         minimum_(minimum_seed), second_(minimum_seed), worker_(worker) {}
 
+    bool prefer_worker_index(std::size_t index, std::size_t current) const {
+        const auto rank = [this](std::size_t i) { return (std::uint32_t(i) ^ worker_) * 0x9e3779b1u; };
+        return rank(index) < rank(current);
+    }
+
     void add(std::size_t index, std::uint32_t primary, std::uint32_t contribution,
              std::uint32_t original_contribution, int score = 0) {
         assert(index < child_count_);
         // 未選択時の番兵を同点で選ばない。補助ワーカーでは添字を異なる順に並べる。
-        const auto rank = [this](std::size_t i) { return (std::uint32_t(i) ^ worker_) * 0x9e3779b1u; };
         const auto prefer = [&] {
             if (selected_ == child_count_) return false;
             if (score != best_score_) return score > best_score_;
-            return worker_ ? rank(index) < rank(selected_)
+            return worker_ ? prefer_worker_index(index, selected_)
                            : contribution && contribution < selected_original_contribution_;
         };
         if (primary < minimum_ || (primary == minimum_ && prefer()))
