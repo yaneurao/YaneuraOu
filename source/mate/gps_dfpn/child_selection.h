@@ -19,6 +19,7 @@ struct ChildSearchPolicy {
     std::uint32_t slack = 0;
 
     bool split_moves = false;
+    int preferred = -1;
     const std::int8_t* scores = nullptr;
 
     static ChildSearchPolicy native(unsigned id) {

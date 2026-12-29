@@ -1940,6 +1940,8 @@ class BasicDfpnSolver {
             if (policy.scores)
                 move_history_scores_.update(buffers.ratings, index, result_after_move(next.record.proof_disproof, move), true);
             const auto update = update_attack_child(pos, node, index, next.record, child_path);
+            if (policy.scores && update == ChildUpdateStatus::Final && node.record.proof_disproof.is_checkmate_success())
+                move_history_scores_.remember(buffers.ratings, move);
             if (update == ChildUpdateStatus::Unsupported)
                 return {DfpnStatus::Unsupported, node.record};
             if (update == ChildUpdateStatus::Final)

@@ -149,7 +149,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             out.max_child_distance = parent_distance + 1;
 
         ProofDisproof value = child.state.record.proof_disproof;
-        const int score = policy.scores && !value.is_final() && child.state.record.node_count == 0
+        int score = policy.scores && !value.is_final() && child.state.record.node_count == 0
                         ? policy.scores[i] : 0;
         std::uint32_t proof = value.proof();
         std::uint32_t disproof = value.disproof();
@@ -169,6 +169,10 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                 proof += std::max(0, -score / 2);
                 proof += child.state.proof_cost;
                 if (proof < value.proof()) return out;
+                if (int(i) == policy.preferred && child.state.record.node_count == 0) {
+                    proof = 1;
+                    score = 64;
+                }
                 if (use_working && policy.use_worker_cost())
                 {
                     proof += child.state.working;
@@ -255,7 +259,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         // WPNSでは選択した子によらず最大値を戻す。restrict_sumで集計が
         // 圧縮された場合も、その分だけ子の閾値を広げて再選択の停滞を防ぐ。
         out.child_threshold = attack_child_threshold(out.threshold, second, policy.margin(second, proof_average),
-                                                    chosen.proof_cost, sum,
+                                                    int(out.next_index) == policy.preferred && chosen.record.node_count == 0 ? 0 : chosen.proof_cost, sum,
                                                     WeakDisproof ? max_disproof : chosen.record.proof_disproof.disproof());
         out.status = out.child_threshold ? AttackIterationStatus::Descend
                                          : AttackIterationStatus::Unsupported;

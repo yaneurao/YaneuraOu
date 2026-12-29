@@ -28,13 +28,17 @@ class MoveSuccessHistory {
     static_assert(ChildFixedCapacity < 128);
     using Samples = std::array<Sample, 16384>;
     std::unique_ptr<Samples> samples_;
+    using Local = std::array<std::uint64_t, 1 << 17>;
+    std::unique_ptr<Local> local_;
+    bool local_ready_ = false;
     bool initialized_ = false;
 
    public:
     // 短い探索では確保もクリアも不要。ワーカーの再利用時は別問題の履歴を参照しない。
-    void reset() { initialized_ = false; }
+    void reset() { initialized_ = local_ready_ = false; }
 
     struct Ratings {
+        std::uint64_t context;
         std::int8_t scores[ChildFixedCapacity];
         std::uint16_t keys[ChildFixedCapacity];
     };
@@ -64,6 +68,35 @@ class MoveSuccessHistory {
         };
         Bitboard flights(ZERO);
         if constexpr (Attack) flights = flights_at(king, Bitboard(ZERO));
+        r.context = 0;
+        std::uint16_t suggestion = 0;
+        if constexpr (Attack) {
+            if (!local_ready_) {
+                if (!local_) local_.reset(new (std::nothrow) Local);
+                if (local_) { local_->fill(0); local_ready_ = true; }
+            }
+            if (local_ready_) {
+                static const auto vicinity = [] {
+                    std::array<Bitboard, SQ_NB> table;
+                    for (int i = 0; i < SQ_NB; ++i) {
+                        auto near = Attacks::kingEffect(Square(i));
+                        auto zone = near;
+                        while (near) zone |= Attacks::kingEffect(near.pop_lsb());
+                        table[i] = zone ^ Square(i);
+                    }
+                    return table;
+                }();
+                auto pieces = pos.pieces() & vicinity[king];
+                auto k = std::uint64_t(king + 1) ^ flights.extract64<0>() ^ (flights.extract64<1>() * 0xc124bd34d8f95149ULL);
+                while (pieces) {
+                    const auto sq = pieces.pop_lsb();
+                    k ^= std::uint64_t(Zobrist::psq[pos.piece_on(sq)][sq]);
+                }
+                r.context = (k ^ (k >> 31)) * 0x9745d6236f65b24fULL;
+                auto entry = (*local_)[r.context >> 47];
+                if ((entry >> 16) == (r.context & 0xffffffffffffULL)) suggestion = std::uint16_t(entry);
+            }
+        }
         unsigned volume = 0;
         for (auto v = n; v; v >>= 1) ++volume;
         for (std::size_t i = 0; i < n; ++i) {
@@ -85,10 +118,14 @@ class MoveSuccessHistory {
             const auto flags = int(type_of(piece)) + 16 * move.is_drop() + 32 * !pos.empty(to);
             r.keys[i] = std::uint16_t((Attack ? 0 : 8192) + 512 * volume + 64 * std::min(open, 7) + flags);
             r.scores[i] = (*samples_)[r.keys[i]].rating;
+            if (suggestion && suggestion == std::uint16_t(move.raw())) policy.preferred = int(i);
         }
         policy.scores = r.scores;
     }
 
+    void remember(const Ratings& r, Move move) {
+        if (r.context) (*local_)[r.context >> 47] = (r.context << 16) | std::uint16_t(move.raw());
+    }
     void update(const Ratings& ratings, std::size_t index, ProofDisproof value, bool attack) {
         if (value.is_final() && !value.is_loop_detection())
             (*samples_)[ratings.keys[index]].add(attack ? value.is_checkmate_success() : value.is_checkmate_fail());
