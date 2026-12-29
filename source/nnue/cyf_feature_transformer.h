@@ -781,7 +781,9 @@ class FeatureTransformer {
         constexpr int width = PackedWidth / 2;
         constexpr int tail = HalfDimensions / 2 - width;
         // FT幅が256の倍数なら残りは128列単位。FT2304では各半分に896列が残る。
-        constexpr int tailRegs = tail % (Regs * Lanes) == 0 ? Regs : 128 / Lanes;
+        // AVX512では896列を14レジスタずつ2回で処理し、差分行の走査を7回から2回に減らす。
+        constexpr int tailRegs = Lanes == 32 && tail == 896 ? 14 :
+                                 tail % (Regs * Lanes) == 0 ? Regs : 128 / Lanes;
         constexpr int count = std::min(Regs, width / Lanes);
 #if defined(USE_AVX512) && defined(NNUE_SFNN2)
         // Keep both Threat spans in registers. Each packed row is consumed
@@ -882,6 +884,11 @@ class FeatureTransformer {
                                   const RowSet& added, const RowSet& removed, unsigned start = 0) {
         const i8* a0 = added.piece.data[0];
         const i8* r0 = removed.piece.data[0];
+#if defined(USE_AVX512)
+        // 駒を取るときは2行目の重みのアドレスもループ外で取得する。
+        const i8* a1 = Count == 2 ? added.piece.data[1] : nullptr;
+        const i8* r1 = Count == 2 ? removed.piece.data[1] : nullptr;
+#endif
         // Processing four vectors as a Stockfish-style tile averaged 1,309,518
         // NPS versus 1,315,340 here on c8a (bench 1024 1, AVX512VNNI,
         // GCC 15.2, 4sb 1024-16-32; five alternating pairs, 2026-12-08).
@@ -890,8 +897,12 @@ class FeatureTransformer {
         for (unsigned i = start; i < start + Width; i += Lanes) {
             auto v = plus(minus(load(parent + i), load(r0 + i)), load(a0 + i));
             if constexpr (Count == 2)
+#if defined(USE_AVX512)
+                v = plus(minus(v, load(r1 + i)), load(a1 + i));
+#else
                 v = plus(minus(v, load(removed.piece.data[1] + i)),
                          load(added.piece.data[1] + i));
+#endif
             store(dst + i, v);
         }
     }

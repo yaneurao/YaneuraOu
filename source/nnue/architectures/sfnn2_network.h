@@ -228,7 +228,7 @@ struct Sfnn2Network {
 
 #if defined(USE_AVX512) && defined(USE_VNNI)
     static constexpr bool SupportsDirectFT =
-      SupportsNnz && InputDims == 1536 && Hidden2Dims == 64;
+      SupportsNnz && (InputDims == 1536 || InputDims == 2304) && Hidden2Dims == 64;
 
     // FTの出力64バイトをレジスタに保ち、4バイトずつ第1層で消費する。
     // packedW1 は読み込み時に sfnn2_transform のレーン順に配置済み。
