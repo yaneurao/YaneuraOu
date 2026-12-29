@@ -1126,11 +1126,21 @@ class FeatureTransformer {
         int ekBucket[2]{};
         if constexpr (EkRows)
             for (Color c : {BLACK, WHITE}) ekBucket[c] = std::min(7, points(pos, c) / 4);
-        Piece original[SQ_NB];
+        // AVX2のFT2304では、複数手を遡るときだけ盤面をコピーしてから着手を戻す。
+        // 変更前の利きを列挙する際、参照する升ごとの変更判定を省ける。
+#if defined(USE_AVX2) && !defined(USE_AVX512) && defined(NNUE_CYF_SYMDEDUP) && defined(__clang__)
+        constexpr bool CopyBoard = CanPackThreat && HalfDimensions == 2304;
+#else
+        constexpr bool CopyBoard = false;
+#endif
+        Piece original[CopyBoard ? SQ_NB_PLUS1 : SQ_NB];
         Bitboard dirty(0), occ = pos.pieces();
         // Stockfish の forward_update_incremental_both と同様に、先後で共通の
         // 手順を一度だけたどる。玉が動いた側は下でキャッシュから更新する。
         if (base && (reuse[BLACK] || reuse[WHITE])) {
+            if constexpr (CopyBoard)
+                if (base != st->previous)
+                    std::copy_n(pos.piece_array().data(), SQ_NB_PLUS1, original);
             bool skipTo = false;
             for (auto frame = static_cast<const AccumulatorState*>(st); frame != base; frame = frame->previous) {
                 const auto& d = frame->dirtyPiece;
@@ -1243,7 +1253,7 @@ class FeatureTransformer {
                     }
                 } else {
                     changed_edges(pos, dirty, occ, [&](Square sq) {
-                        return dirty.test(sq) ? original[sq] : pos.piece_on(sq);
+                        return CopyBoard || dirty.test(sq) ? original[sq] : pos.piece_on(sq);
                     }, emit);
                 }
             }
