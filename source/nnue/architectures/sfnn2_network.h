@@ -72,11 +72,17 @@ struct Sfnn2Network {
     static constexpr bool SupportsPackedLater = SupportsNnz && (Hidden2Dims == 32 || Hidden2Dims == 64);
 
 #if defined(USE_AVX2) || defined(USE_AVX512)
-    void prefetch_first() const {
-        // FT2304の第1層はスタックごとに36 KiB。FTの差分更新と先頭2 KiBの読み込みを重ねる。
-        if constexpr (SupportsNnz && InputDims == 2304 && Hidden2Dims == 64)
+    void prefetch_weights() const {
+        if constexpr (SupportsNnz && InputDims == 2304 && Hidden2Dims == 64) {
+            // FTの差分更新と第1層の先頭2 KiBの読み込みを重ねる。
             for (usize i = 0; i < 2048; i += 2 * CacheLineSize)
                 _mm_prefetch(reinterpret_cast<const char*>(packedW1.data()) + i, _MM_HINT_T0);
+#if defined(USE_AVX512) && defined(USE_VNNI)
+            // 第2層の重みは合計2 KiB。AVX2では先読みの効果が見られなかった。
+            for (usize i = 0; i < packedW2.size(); i += 2 * CacheLineSize)
+                _mm_prefetch(reinterpret_cast<const char*>(packedW2.data()) + i, _MM_HINT_T0);
+#endif
+        }
     }
 #endif
 

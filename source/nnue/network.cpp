@@ -1227,7 +1227,7 @@ bool Network::read_parameters(std::istream& stream, std::string& netDescription)
         const NetworkArchitecture::OutputType* output;
         if constexpr (NetworkArchitecture::SupportsNnz) {
 #if defined(NNUE_CYF_SYMDEDUP)
-            network.network[bucket].prefetch_first();
+            network.network[bucket].prefetch_weights();
 #endif
 #if defined(USE_AVX512) && defined(USE_VNNI) && defined(NNUE_CYF_SYMDEDUP)
             if constexpr (NetworkArchitecture::SupportsDirectFT) {
