@@ -560,7 +560,10 @@ class FeatureTransformer {
     }
 
     void record(RowSet& set, unsigned row) const {
-        if (row < PieceRows) set.piece.push(pieceWeights + usize(row) * HalfDimensions);
+        // Threatはrecord_edge()で登録する。EKなしのFT2304ではAVX512の駒配置行の判定を省く。
+        constexpr bool pieceOnly = Lanes == 32 && CanPackThreat && HalfDimensions == 2304 && !EkRows;
+        ASSERT_LV3(!pieceOnly || row < PieceRows);
+        if (pieceOnly || row < PieceRows) set.piece.push(pieceWeights + usize(row) * HalfDimensions);
         else {
             row -= PieceRows;
 #if defined(NNUE_SFNN2) && defined(NNUE_CYF_THREATFULL)
