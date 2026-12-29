@@ -93,6 +93,15 @@ void check_forward(std::mt19937& rng, int trials) {
             b2[0] = INT32_MAX;
         }
         if (trial == 2) x.fill(0);
+        if constexpr (Width == 2304) {
+            // Exercise short NNZ tails, including an empty first perspective and
+            // the last chunk of the second perspective.
+            if (trial >= 100 && trial <= 106) {
+                x.fill(0);
+                for (int j = 0; j < trial - 99; ++j)
+                    x[Width - 1 - j * 4] = u8(127 - j);
+            }
+        }
         if constexpr (Width == 1536) {
             // Straddle the dense cutoff and include both full and partial AVX2 masks.
             if (trial == 3 || trial == 4) {
@@ -355,7 +364,7 @@ int main(int argc, char** argv) {
     check_activation_boundaries<1536, 64>();
     check_forward<1024, 16, 32>(rng, 200);
     check_forward<1536, 16, 64>(rng, 100);
-    check_forward<2304, 16, 64>(rng, 100);
+    check_forward<2304, 16, 64>(rng, 107);
     check_forward<4096, 16, 64>(rng, 20);
     check_forward<66, 3, 5>(rng, 200);
     check_forward<128, 7, 5>(rng, 100);
