@@ -554,14 +554,27 @@ class FeatureTransformer {
         Rows<i8, 38 * 8 + 2> extra;
     };
 #if defined(USE_AVX512) && defined(NNUE_CYF_SYMDEDUP)
-    sf_always_inline
-#endif
+    static u16 reverse_mask(Square from, Square to) {
+        return threat_table().reverse[ThreatTable::delta(from, to)];
+    }
+
     void record_edge(RowSet& set, const Context& ctx, Square from, Square to, unsigned pair) const {
+        record_edge(set, ctx, from, to, pair, reverse_mask(from, to));
+    }
+
+    sf_always_inline
+    void record_edge(RowSet& set, const Context& ctx, Square from, Square to, unsigned pair, u16 reverse) const {
+#else
+    void record_edge(RowSet& set, const Context& ctx, Square from, Square to, unsigned pair) const {
+#endif
         const auto& table = threat_table();
         const auto f = ctx.squares[from], t = ctx.squares[to];
 #if defined(NNUE_CYF_SYMDEDUP)
         // 逆方向の利き判定は元の盤面の駒番号と升を使う。
-        if (table.reverse[ThreatTable::delta(from, to)] & table.exclude[pair][f < t]) return;
+#if !defined(USE_AVX512)
+        const auto reverse = table.reverse[ThreatTable::delta(from, to)];
+#endif
+        if (reverse & table.exclude[pair][f < t]) return;
 #endif
         constexpr unsigned swap = piece_pair(PIECE_WHITE, PIECE_WHITE);
         const auto oriented = pair ^ (ctx.perspective == WHITE ? swap : 0);
@@ -1240,12 +1253,20 @@ class FeatureTransformer {
             if (base && (reuse[0] || reuse[1])) {
                 auto emit = [&](bool added, Piece pc, Square from, Piece target, Square to) {
                     const auto pair = piece_pair(pc, target);
+#if defined(USE_AVX512) && defined(NNUE_CYF_SYMDEDUP)
+                    // 逆向きの利きは先後で共通。同種の駒を除外する升の順序は視点ごとに判定する。
+                    const auto reverse = reverse_mask(from, to);
+#endif
                     for (Color c : {BLACK, WHITE}) {
                         if (!reuse[c]) continue;
 #if defined(NNUE_CYF_NEE)
                         if (color_of(pc) != c && color_of(target) != c) continue;
 #endif
+#if defined(USE_AVX512) && defined(NNUE_CYF_SYMDEDUP)
+                        record_edge(added ? adds[c] : removes[c], ctx[c], from, to, pair, reverse);
+#else
                         record_edge(added ? adds[c] : removes[c], ctx[c], from, to, pair);
+#endif
                     }
                 };
                 if (base == st->previous) {
