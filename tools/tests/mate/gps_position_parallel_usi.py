@@ -53,7 +53,7 @@ try:
     options = until('usiok')
     if not any('GPSdfpn' in line for line in options):
         raise AssertionError('position solver option is unavailable')
-    if 'option name MateGoal type combo default AnyMate var AnyMate var OptimalLine' not in options:
+    if 'option name MateGoal type combo default AnyMate var AnyMate var OptimalLine var IntendedLine' not in options:
         raise AssertionError(('MateGoal', options))
     send('setoption name SolverType value GPSdfpn')
     send('setoption name PvInterval value 1')
@@ -132,6 +132,21 @@ try:
         raise AssertionError('interrupted search changed the optimal line')
     if solve('4k4/9/9/9/9/9/9/9/4K4 b - 1')[-1] != 'checkmate nomate':
         raise AssertionError('optimal search did not detect no checks')
+    # Zuko 5 after move 12. Both king replies allow a 7-ply mate
+    # without surplus. Prefer taking the checker in that tie.
+    zuko = 'n2sS4/Rs1g5/1k1B5/9/1Pn6/3L5/9/9/9 b rb3gs2n3l17p 13'
+    send('setoption name MateGoal value IntendedLine')
+    intended = solve(zuko)
+    pv = intended[-1].split()[1:]
+    if len(pv) != 9 or pv[:2] != ['6c7d+', '8c7d'] or verify_line(zuko, pv) != 'verified line':
+        raise AssertionError(('intended defense', intended))
+    if solve(zuko, f' nodes {nodes(intended)[-1] - 1}')[-1] != 'checkmate none':
+        raise AssertionError('incomplete intended line returned')
+    # The other defense also has a line using up the last silver.
+    branch = 'n2sS4/Rskg5/9/2+B6/1Pn6/3L5/9/9/9 b rb3gs2n3l17p 15'
+    pv = solve(branch)[-1].split()[1:]
+    if len(pv) != 7 or 'S*6b' not in pv or verify_line(branch, pv) != 'verified line':
+        raise AssertionError(('intended attack', pv))
     send('setoption name MateGoal value AnyMate')
     # Reuse the same worker after an interrupted df-pn search and a change
     # of attacker. Only the buffer capacity may survive between problems.

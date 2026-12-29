@@ -242,8 +242,11 @@ class YaneuraOuMateWorker final : public Generic::Worker {
         u64 nodes_limit = limits.nodes;
 
         auto activeGoal = goal;
-        if (gpsGoal)
-            activeGoal = std::string(options["MateGoal"]) == "OptimalLine" ? MateGoal::OptimalLine : MateGoal::AnyMate;
+        if (gpsGoal) {
+            const auto selected = std::string(options["MateGoal"]);
+            activeGoal = selected == "IntendedLine" ? MateGoal::IntendedLine
+                       : selected == "OptimalLine" ? MateGoal::OptimalLine : MateGoal::AnyMate;
+        }
         else if (configurableGoal || configurableDfpnGoal) {
             const auto selected = std::string(options[configurableGoal ? "RecursiveWitnessGoal" : "HistoryDfpnGoal"]);
             activeGoal = selected == mate_goal_list[1] ? MateGoal::PreferShort
@@ -607,7 +610,7 @@ class YaneuraOuMateEngine: public Engine {
         options.add("SolverType", Option(solverNames, position_parallel_name));
 
         // GPSdfpn 専用。旧ソルバーの探索目標は従来どおり。
-        options.add("MateGoal", Option(vector<string>{"AnyMate", "OptimalLine"}, "AnyMate"));
+        options.add("MateGoal", Option(vector<string>{"AnyMate", "OptimalLine", "IntendedLine"}, "AnyMate"));
 
         // 試験solver専用。無駄合も含めた通常の合法手数を数える。
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)

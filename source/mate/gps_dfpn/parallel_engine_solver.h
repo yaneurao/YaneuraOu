@@ -41,7 +41,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
    public:
     using Dfpn::MateDfpnSolverInterface::mate_dfpn;
     bool supports_goal(Dfpn::MateGoal goal) const override {
-        return goal == Dfpn::MateGoal::AnyMate || goal == Dfpn::MateGoal::OptimalLine;
+        return goal == Dfpn::MateGoal::AnyMate || goal == Dfpn::MateGoal::OptimalLine
+            || goal == Dfpn::MateGoal::IntendedLine;
     }
     bool supports_history_policy(Dfpn::MateHistoryPolicy policy) const override {
         return policy == Dfpn::MateHistoryPolicy::Legacy || policy == Dfpn::MateHistoryPolicy::FromRoot;
@@ -112,7 +113,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     void set_hash_table(MateHashTable*) override {}
     void set_max_game_ply(int max_game_ply) override { max_game_ply_ = max_game_ply; }
     Move mate_dfpn(const Position& root, u64 node_limit) override {
-        // 根の短手数探索とOptimalLineは単独。並列探索に進むときだけ残りを初期化する。
+        // 根の短手数探索とOptimalLine・IntendedLineは単独。並列探索に進むときだけ残りを初期化する。
         progress_.reset(1);
 #if defined(GPS_DFPN_RESEARCH_OPTIONS) || defined(YANEURAOU_MATE_ENGINE)
         cycle_progress_.reset();
@@ -160,7 +161,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         }
         // 局面表の証明手には最短性の保証がない。OptimalLine では浅い
         // 手数から全応手を検証し、各反復で停止フラグとノード予算を共有する。
-        if (config_set_ && config_.goal == Dfpn::MateGoal::OptimalLine) {
+        const bool intended = config_set_ && config_.goal == Dfpn::MateGoal::IntendedLine;
+        if (config_set_ && (config_.goal == Dfpn::MateGoal::OptimalLine || intended)) {
             auto* pos = positions_.get(0);
             if (!pos || !pos->copy_mate_root_from(root, depth)) {
                 out_of_memory_.store(!pos, std::memory_order_relaxed);
@@ -169,7 +171,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             }
             HistoryBoundedProof proof;
             auto line = proof.shortest(*pos, depth, node_limit ? node_limit : std::numeric_limits<u64>::max(),
-                                       &stop, progress_.slot(0));
+                                       &stop, progress_.slot(0), intended);
             if (stop.load(std::memory_order_relaxed)) return Move::none();
             if (line.status == ProofLineStatus::MissingProof && !proof.reached_boundary())
                 return Move::null();
