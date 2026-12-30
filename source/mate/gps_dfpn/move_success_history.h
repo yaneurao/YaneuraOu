@@ -35,12 +35,16 @@ class MoveSuccessHistory {
     std::unique_ptr<Samples> samples_;
     using Local = std::array<std::uint64_t, 1 << 17>;
     std::unique_ptr<Local> local_;
+    // 深い受方で不詰めを証明した応手。ワーカーごとに確保し、問題間で共有しない。
+    using Replies = std::array<std::uint64_t, 4096>;
+    std::unique_ptr<Replies> replies_;
+    bool replies_ready_ = false;
     bool local_ready_ = false;
     bool initialized_ = false;
 
    public:
     // 短い探索では確保もクリアも不要。ワーカーの再利用時は別問題の履歴を参照しない。
-    void reset() { initialized_ = local_ready_ = false; }
+    void reset() { initialized_ = local_ready_ = replies_ready_ = false; }
 
     struct Ratings {
         std::uint64_t context;
@@ -108,6 +112,25 @@ class MoveSuccessHistory {
                 if ((entry >> 16) == (r.context & 0xffffffffffffULL)) suggestion = std::uint16_t(entry);
             }
         }
+        else if (r.relative) {
+            if (!replies_ready_) {
+                if (!replies_) replies_.reset(new (std::nothrow) Replies);
+                if (replies_) { replies_->fill(0); replies_ready_ = true; }
+            }
+            if (replies_ready_) {
+                // 守備玉と周囲の駒、離れた王手駒を含める。持駒等が異なるので
+                // 表の手は生成済みの応手と照合し、同点の順位付けだけに使う。
+                auto pieces = (pos.pieces() & Attacks::kingEffect(king)) | pos.checkers();
+                auto k = std::uint64_t(Zobrist::psq[pos.piece_on(king)][king]);
+                while (pieces) {
+                    const auto sq = pieces.pop_lsb();
+                    k ^= std::uint64_t(Zobrist::psq[pos.piece_on(sq)][sq]);
+                }
+                r.context = (k ^ (k >> 31)) * 0x9745d6236f65b24fULL;
+                auto entry = (*replies_)[r.context >> 52];
+                if ((entry >> 16) == (r.context & 0xffffffffffffULL)) suggestion = std::uint16_t(entry);
+            }
+        }
         unsigned volume = 0;
         for (auto v = n; v; v >>= 1) ++volume;
         for (std::size_t i = 0; i < n; ++i) {
@@ -146,6 +169,9 @@ class MoveSuccessHistory {
 
     void remember(const Ratings& r, Move move) {
         if (r.context) (*local_)[r.context >> 47] = (r.context << 16) | std::uint16_t(move.raw());
+    }
+    void remember_reply(const Ratings& r, Move move) {
+        if (r.context) (*replies_)[r.context >> 52] = (r.context << 16) | std::uint16_t(move.raw());
     }
     void update(const Ratings& ratings, std::size_t index, ProofDisproof value, bool attack) {
         if (value.is_final() && !value.is_loop_detection()) {
