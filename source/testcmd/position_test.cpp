@@ -6956,6 +6956,43 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
                 relative &= ratings.scores[0] == 0 && rankedPolicy.costs[0] == 0;
             }
+            // 直前の手を変えると継続履歴だけが変わる。駒取りは同じ表の別領域を使う。
+            {
+                history.reset();
+                AttackChildren choices;
+                choices.push_back(plainCheck, {});
+                choices.push_back(promoteCheck, {});
+                const auto last = make_move(SQ_61, SQ_51, W_KING);
+                const auto alternate = make_move(SQ_41, SQ_51, W_KING);
+                auto rate = [&](Move previous) {
+                    history.rate<true>(pos, choices, rankedPolicy, ratings, previous);
+                };
+                rate(last);
+                bool ok = rankedPolicy.bonuses && ratings.bonuses[0] == 0;
+                if (ok) {
+                    history.update(ratings, 0, ProofDisproof::checkmate(), true);
+                    rate(last);
+                    ok &= ratings.bonuses[0] == 1 && ratings.bonuses[1] == 0;
+                    rate(alternate);
+                    ok &= ratings.bonuses[0] == 0;
+                    pos_init("4k4/9/4pR3/9/9/9/9/9/K8 b - 1");
+                    rate(last);
+                    ok &= ratings.bonuses[0] == 0;
+                    for (int i = 0; i < 3; ++i)
+                        history.update(ratings, 0, ProofDisproof::no_checkmate(), true);
+                    rate(alternate);
+                    ok &= ratings.bonuses[0] == -1;
+                    history.reset();
+                    rate(last);
+                    ok &= ratings.bonuses[0] == 0;
+                    pos_init("4k4/9/5R3/9/9/9/9/9/K8 b - 1");
+                    rate(last);
+                    ok &= ratings.bonuses[0] == 0;
+                    rate(Move::none());
+                    ok &= !rankedPolicy.bonuses;
+                }
+                tester.test("GPS continuation and capture history learn separately and reset", ok);
+            }
             tester.test("GPS relative move history saturates, reverses and resets", relative);
             tester.test("GPS move history ages, skips loops and resets between roots", learned);
             ChildSelection first(100, 2), second(100, 2, helper.worker);

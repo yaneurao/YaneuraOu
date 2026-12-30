@@ -22,6 +22,7 @@ struct ChildSearchPolicy {
     int preferred = -1;
     const std::int8_t* scores = nullptr;
     const std::int8_t* costs = nullptr;
+    const std::int8_t* bonuses = nullptr; // 同点時だけ使い、証明数・反証数には加えない。
 
     static ChildSearchPolicy native(unsigned id) {
         constexpr std::uint32_t unit = 1u << 16;

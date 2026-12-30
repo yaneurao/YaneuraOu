@@ -152,6 +152,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         ProofDisproof value = child.state.record.proof_disproof;
         const bool fresh = policy.scores && !value.is_final() && child.state.record.node_count == 0;
         int score = fresh ? policy.scores[i] : 0;
+        if (fresh && policy.bonuses) score += policy.bonuses[i];
         std::uint32_t proof = value.proof();
         std::uint32_t disproof = value.disproof();
         // 本家と同じく、循環した子は距離・コスト・合流の集計から外す。

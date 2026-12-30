@@ -1838,7 +1838,7 @@ class BasicDfpnSolver {
             }
         }
         auto policy = child_search_policy().for_attack(depth);
-        if (policy.slack) move_history_scores_.rate<true>(pos, node.children, policy, buffers.ratings);
+        if (policy.slack) move_history_scores_.rate<true>(pos, node.children, policy, buffers.ratings, incoming_move);
         const auto average = policy.slack ? 1u : attack_frontier_proof_average(node);
         bool first = true;
         while (true)
@@ -2428,7 +2428,7 @@ class BasicDfpnSolver {
             }
         }
         auto policy = child_search_policy().for_defense(depth);
-        if (policy.slack) move_history_scores_.rate<false>(pos, node.children, policy, buffers.ratings);
+        if (policy.slack) move_history_scores_.rate<false>(pos, node.children, policy, buffers.ratings, incoming_check);
         std::uint64_t average_sum = 0, average_count = 0;
         if (!policy.slack && !defer_grandparent)
             for (const auto& child : node.children)

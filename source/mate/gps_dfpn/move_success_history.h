@@ -33,6 +33,10 @@ class MoveSuccessHistory {
         std::array<std::int16_t, 2 * 32 * 512> history;
     };
     std::unique_ptr<Samples> samples_;
+    // 上半分を駒取り、下半分を非捕獲手の継続履歴に割り当てる。
+    using Ordering = std::array<std::int16_t, 65536>;
+    std::unique_ptr<Ordering> ordering_;
+    bool ordering_ready_ = false;
     using Local = std::array<std::uint64_t, 1 << 17>;
     std::unique_ptr<Local> local_;
     // 深い受方で不詰めを証明した応手。ワーカーごとに確保し、問題間で共有しない。
@@ -44,20 +48,36 @@ class MoveSuccessHistory {
 
    public:
     // 短い探索では確保もクリアも不要。ワーカーの再利用時は別問題の履歴を参照しない。
-    void reset() { initialized_ = local_ready_ = replies_ready_ = false; }
+    void reset() { ordering_ready_ = initialized_ = local_ready_ = replies_ready_ = false; }
 
     struct Ratings {
         std::uint64_t context;
         bool relative;
+        std::uint16_t indices[ChildFixedCapacity];
+        std::int8_t bonuses[ChildFixedCapacity];
+        bool ordered;
         std::int8_t scores[ChildFixedCapacity], costs[ChildFixedCapacity];
         std::uint16_t history_keys[ChildFixedCapacity];
         std::uint16_t keys[ChildFixedCapacity];
     };
+   private:
+    static unsigned relative_move(Square king, Move move) {
+        auto rel = [king](Square sq) {
+            return 17u * (8 + int(file_of(sq)) - int(file_of(king)))
+                   + (8 + int(rank_of(sq)) - int(rank_of(king)));
+        };
+        const auto from = move.is_drop() ? 289u : rel(move.from_sq());
+        return (((unsigned(move.moved_after_piece()) * 2 + move.is_promote()) * 290 + from) * 289
+                + rel(move.to_sq()));
+    }
+
+   public:
     template<bool Attack, class Children>
-    void rate(const Position& pos, const Children& children, ChildSearchPolicy& policy, Ratings& r) {
+    void rate(const Position& pos, const Children& children, ChildSearchPolicy& policy, Ratings& r, Move last = Move::none()) {
         const auto n = children.size();
         policy.scores = nullptr;
         policy.costs = nullptr;
+        policy.bonuses = nullptr;
         if (n < 2 || n > ChildFixedCapacity) return;
         if (!initialized_) {
             if (!samples_) samples_.reset(new (std::nothrow) Samples);
@@ -83,6 +103,36 @@ class MoveSuccessHistory {
         if constexpr (Attack) flights = flights_at(king, Bitboard(ZERO));
         // 深い分岐を分担する補助ワーカーだけが相対位置の履歴を使う。
         r.relative = policy.split_moves;
+        r.ordered = false;
+        if (r.relative && last.is_ok()) {
+            if (!ordering_ready_) {
+                if (!ordering_) ordering_.reset(new (std::nothrow) Ordering);
+                if (ordering_) {
+                    ordering_->fill(0);
+                    ordering_ready_ = true;
+                }
+            }
+            if (ordering_ready_) {
+                // 玉が移動した場合も、各着手の直前の守備玉からの相対座標を使う。
+                const auto priorKing = Attack && type_of(last.moved_after_piece()) == KING
+                                     ? last.from_sq() : king;
+                const auto previous = relative_move(priorKing, last) * 0x85ebca6bu;
+                for (std::size_t i = 0; i < n; ++i) {
+                    const auto move = children.move_at(i);
+                    const auto to = move.to_sq();
+                    const auto current = relative_move(king, move);
+                    const auto victim = pos.piece_on(to);
+                    const bool capture = victim != NO_PIECE;
+                    const unsigned key = capture
+                      ? (current * 2 + pos.effected_to(~pos.side_to_move(), to)) * 16 + type_of(victim)
+                      : previous ^ current;
+                    r.indices[i] = std::uint16_t((key * 0x9e3779b1u >> 17) + (capture ? 32768 : 0));
+                    prefetch(&(*ordering_)[r.indices[i]]);
+                }
+                r.ordered = true;
+                policy.bonuses = r.bonuses;
+            }
+        }
         r.context = 0;
         std::uint16_t suggestion = 0;
         if constexpr (Attack) {
@@ -160,6 +210,11 @@ class MoveSuccessHistory {
                 r.history_keys[i] = std::uint16_t(512 * group + 17 * (8 + dx) + 8 + dy);
                 // 未展開の子のコストに反映し、受方の未担当手では同点比較にも使う。
                 r.costs[i] = std::int8_t(score + samples_->history[r.history_keys[i]] / 1024);
+                if (r.ordered) {
+                    const auto idx = r.indices[i];
+                    // Q8 の重みは継続履歴512、駒取り256。
+                    r.bonuses[i] = std::int8_t((*ordering_)[idx] / (idx < 32768 ? 512 : 1024));
+                }
             }
             if (suggestion && suggestion == std::uint16_t(move.raw())) policy.preferred = int(i);
         }
@@ -179,8 +234,11 @@ class MoveSuccessHistory {
             samples_->family[ratings.keys[index]].add(win);
             if (!ratings.relative) return;
             // Stockfish の StatsEntry と同じ減衰式。上限 ±8192 で古い結果を徐々に忘れる。
-            auto& h = samples_->history[ratings.history_keys[index]];
-            h = std::int16_t(h + (win ? 512 : -512) - h / 16);
+            auto adjust = [win](std::int16_t& h) {
+                h = std::int16_t(h + (win ? 512 : -512) - h / 16);
+            };
+            if (ratings.ordered) adjust((*ordering_)[ratings.indices[index]]);
+            adjust(samples_->history[ratings.history_keys[index]]);
         }
     }
 };
