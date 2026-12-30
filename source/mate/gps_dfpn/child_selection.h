@@ -42,6 +42,12 @@ struct ChildSearchPolicy {
         return {worker, slack, worker && depth >= 128 && slack != 0};
     }
 
+    // 最有力手を他のワーカーが担当中なら、4人に1人は浅い分岐でも
+    // 僅差の未担当手を先に読む。相対履歴と探索閾値の深さ条件は維持する。
+    bool consider_unclaimed_moves() const {
+        return split_moves || (slack && worker % 4 == 1);
+    }
+
     // OSL互換探索は担当人数を加算する。通常探索は閾値と同点順位で分散済み。
     // 人数まで足すと一時的な混雑が親の証明数・反証数として表に残り、
     // 長い一本道で有望な手を避けてしまう。担当ビット自体は再開通知とGCに必要。

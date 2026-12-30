@@ -194,7 +194,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
             disproof += child.state.working;
         if (disproof > std::numeric_limits<std::uint32_t>::max()) return out;
         // 同点の未担当の応手に切り替える場合も、補助ワーカーごとに順位を変える。
-        if (policy.split_moves && !value.is_final() && !child.state.working
+        if (policy.consider_unclaimed_moves() && !value.is_final() && !child.state.working
             && (disproof < freeDisproof
                 || (disproof == freeDisproof && freeIndex < node.children.size()
                     && selection.prefer_worker_index(i, freeIndex)))) {

@@ -186,7 +186,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                 // 経路上の循環と解決済みの手はここに来ない。
                 if constexpr (Smooth) {
                     // 受方と同様、同点の未担当手にはワーカーごとに異なる順位を使う。
-                    if (policy.split_moves && !child.state.working
+                    if (policy.consider_unclaimed_moves() && !child.state.working
                         && (proof < freeProof
                             || (proof == freeProof && freeIndex < node.children.size()
                                 && selection.prefer_worker_index(i, freeIndex)
@@ -249,7 +249,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         out.status = AttackIterationStatus::NodeLimit;
     else
     {
-        // 深い攻方で最小の手を別のワーカーが読んでいれば、証明数が近い
+        // 攻方で最小の手を別のワーカーが読んでいれば、証明数が近い
         // 未担当の王手を補助ワーカーに回す。親に戻す最小値と次点は変えない。
         auto second = out.second;
         if constexpr (Smooth) {

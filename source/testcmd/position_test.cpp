@@ -6909,6 +6909,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && helper.for_attack(128).margin(100, 7) == 50
                         && helper.margin(100, 7) == 25 && helper.margin(1, 7) == 1
                         && helper.margin(ProofDisproof::PROOF_LIMIT, 7) == ProofDisproof::PROOF_LIMIT / 4);
+            bool unclaimed = !ChildSearchPolicy{}.consider_unclaimed_moves();
+            for (unsigned worker = 0; worker < 32; ++worker) {
+                const auto policy = ChildSearchPolicy::native(worker);
+                for (int depth : {0, 127, 128}) {
+                    const bool deep = depth >= 128 && worker != 0;
+                    const bool expected = deep || worker % 4 == 1;
+                    for (const auto& selection : {policy.for_attack(depth), policy.for_defense(depth)})
+                        unclaimed &= selection.consider_unclaimed_moves() == expected
+                                  && selection.split_moves == deep;
+                }
+            }
+            tester.test("GPS shallow speculation preserves deep history and main worker policy", unclaimed);
             ChildSelection ranked(100, 3);
             ranked.add(0, 100, 1, 1, 8);
             tester.test("GPS history cannot promote a sentinel", ranked.next_index() == 3);
@@ -7099,7 +7111,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto split = choose(1, 128, 1000);
             smoothSum &= split.next_index == second - 1 && split.minimum == 7 && split.disproof_sum == 9
                     && split.child_threshold && split.child_threshold->proof() > 9
-                    && choose(0, 128, 1000).next_index == 0 && choose(1, 127, 1000).next_index == 0
+                    && choose(0, 128, 1000).next_index == 0 && choose(2, 127, 1000).next_index == 0
+                    && choose(1, 127, 1000).next_index == second - 1 && choose(1, 127, 9).next_index == 0
                     && choose(1, 128, 9).next_index == 0;
             choices.children[0].state.working = 0;
             // 最大の反証数だけで親の閾値に届く場合は、子に降りない。
@@ -10645,7 +10658,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             busy.children[0].state.working = 2;
             const auto native = select_defense_iteration<true>(
               pos, busy, rootPath, 0, ProofDisproof(1000, 1000), 1, 0, 10000, false,
-              nullptr, true, ChildSearchPolicy::native(1));
+              nullptr, true, ChildSearchPolicy::native(2).for_defense(127));
             const auto osl = select_defense_iteration<true>(
               pos, busy, rootPath, 0, ProofDisproof(1000, 1000), 1, 0, 10000, false, nullptr, true);
             auto chooseEscape = [&](unsigned id, int depth, unsigned limit) {
@@ -10657,7 +10670,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS deep defense helpers split close escapes within the threshold",
                         split.next_index == 1 && split.minimum == native.minimum && split.proof_sum == native.proof_sum
                         && split.child_threshold && split.child_threshold->disproof() > 4
-                        && chooseEscape(1, 129, 4).next_index == 0 && chooseEscape(1, 127, 1000).next_index == 0
+                        && chooseEscape(1, 129, 4).next_index == 0 && chooseEscape(2, 127, 1000).next_index == 0
+                        && chooseEscape(1, 127, 1000).next_index == 1 && chooseEscape(1, 127, 4).next_index == 0
                         && chooseEscape(0, 129, 1000).next_index == 0);
             tester.test("GPS native defense excludes worker count and OSL retains it",
                         native.minimum == 3 && native.next_index == 0
