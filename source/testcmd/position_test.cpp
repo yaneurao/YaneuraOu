@@ -6978,8 +6978,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     pos_init("4k4/9/4pR3/9/9/9/9/9/K8 b - 1");
                     rate(last);
                     ok &= ratings.bonuses[0] == 0;
-                    for (int i = 0; i < 3; ++i)
-                        history.update(ratings, 0, ProofDisproof::no_checkmate(), true);
+                    history.update(ratings, 0, ProofDisproof::no_checkmate(), true);
                     rate(alternate);
                     ok &= ratings.bonuses[0] == -1;
                     history.reset();

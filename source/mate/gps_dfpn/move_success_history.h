@@ -212,8 +212,8 @@ class MoveSuccessHistory {
                 r.costs[i] = std::int8_t(score + samples_->history[r.history_keys[i]] / 1024);
                 if (r.ordered) {
                     const auto idx = r.indices[i];
-                    // Q8 の重みは継続履歴512、駒取り256。
-                    r.bonuses[i] = std::int8_t((*ordering_)[idx] / (idx < 32768 ? 512 : 1024));
+                    // Q8 の重みは継続履歴・駒取りともに512。
+                    r.bonuses[i] = std::int8_t((*ordering_)[idx] / 512);
                 }
             }
             if (suggestion && suggestion == std::uint16_t(move.raw())) policy.preferred = int(i);
