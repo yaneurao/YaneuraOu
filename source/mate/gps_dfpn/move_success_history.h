@@ -26,7 +26,12 @@ class MoveSuccessHistory {
     };
     // 攻守、候補数のビット幅、逃げ道数、駒取り、駒打ち、着手後の駒種。
     static_assert(ChildFixedCapacity < 128);
-    using Samples = std::array<Sample, 16384>;
+    // 守備玉から見た着手先の相対位置。攻守、着手後の駒種、駒打ちを区別する。
+    // 1組を512要素に揃え、筋・段の差（各 -8..8）を下位9ビットに収める。
+    struct Samples {
+        std::array<Sample, 16384> family;
+        std::array<std::int16_t, 2 * 32 * 512> history;
+    };
     std::unique_ptr<Samples> samples_;
     using Local = std::array<std::uint64_t, 1 << 17>;
     std::unique_ptr<Local> local_;
@@ -39,7 +44,9 @@ class MoveSuccessHistory {
 
     struct Ratings {
         std::uint64_t context;
+        bool relative;
         std::int8_t scores[ChildFixedCapacity];
+        std::uint16_t history_keys[ChildFixedCapacity];
         std::uint16_t keys[ChildFixedCapacity];
     };
     template<bool Attack, class Children>
@@ -50,7 +57,8 @@ class MoveSuccessHistory {
         if (!initialized_) {
             if (!samples_) samples_.reset(new (std::nothrow) Samples);
             if (!samples_) return;
-            samples_->fill({});
+            samples_->family.fill({});
+            samples_->history.fill(0);
             initialized_ = true;
         }
         const Color def = Attack ? ~pos.side_to_move() : pos.side_to_move();
@@ -68,6 +76,8 @@ class MoveSuccessHistory {
         };
         Bitboard flights(ZERO);
         if constexpr (Attack) flights = flights_at(king, Bitboard(ZERO));
+        // 深い分岐を分担する補助ワーカーだけが相対位置の履歴を使う。
+        r.relative = policy.split_moves;
         r.context = 0;
         std::uint16_t suggestion = 0;
         if constexpr (Attack) {
@@ -117,7 +127,15 @@ class MoveSuccessHistory {
                                 std::abs(int(rank_of(to)) - int(rank_of(king))));
             const auto flags = int(type_of(piece)) + 16 * move.is_drop() + 32 * !pos.empty(to);
             r.keys[i] = std::uint16_t((Attack ? 0 : 8192) + 512 * volume + 64 * std::min(open, 7) + flags);
-            r.scores[i] = (*samples_)[r.keys[i]].rating;
+            int score = samples_->family[r.keys[i]].rating;
+            if (r.relative) {
+                const int dx = int(file_of(to)) - int(file_of(king));
+                const int dy = int(rank_of(to)) - int(rank_of(king));
+                const int group = (Attack ? 0 : 32) + int(type_of(piece)) + 16 * move.is_drop();
+                r.history_keys[i] = std::uint16_t(512 * group + 17 * (8 + dx) + 8 + dy);
+                score += samples_->history[r.history_keys[i]] / 1024;
+            }
+            r.scores[i] = std::int8_t(score);
             if (suggestion && suggestion == std::uint16_t(move.raw())) policy.preferred = int(i);
         }
         policy.scores = r.scores;
@@ -127,8 +145,14 @@ class MoveSuccessHistory {
         if (r.context) (*local_)[r.context >> 47] = (r.context << 16) | std::uint16_t(move.raw());
     }
     void update(const Ratings& ratings, std::size_t index, ProofDisproof value, bool attack) {
-        if (value.is_final() && !value.is_loop_detection())
-            (*samples_)[ratings.keys[index]].add(attack ? value.is_checkmate_success() : value.is_checkmate_fail());
+        if (value.is_final() && !value.is_loop_detection()) {
+            const bool win = attack ? value.is_checkmate_success() : value.is_checkmate_fail();
+            samples_->family[ratings.keys[index]].add(win);
+            if (!ratings.relative) return;
+            // Stockfish の StatsEntry と同じ減衰式。上限 ±8192 で古い結果を徐々に忘れる。
+            auto& h = samples_->history[ratings.history_keys[index]];
+            h = std::int16_t(h + (win ? 512 : -512) - h / 16);
+        }
     }
 };
 

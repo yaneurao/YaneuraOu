@@ -6934,6 +6934,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
                 learned &= ratings.scores[0] == 0;
             }
+            // 同じ相対位置で候補数だけが変わる場合を模擬し、既存の成功率と分離して検査。
+            bool relative = learned;
+            if (relative) {
+                rankedPolicy = helper.for_attack(128);
+                history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+                auto other = ratings;
+                other.keys[0] ^= 512;
+                for (int i = 0; i < 256; ++i)
+                    history.update(other, 0, ProofDisproof::checkmate(), true);
+                history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+                relative &= ratings.scores[0] == 8;
+                auto shallow = helper.for_attack(127);
+                history.rate<true>(pos, promotionNode.children, shallow, ratings);
+                relative &= ratings.scores[0] == 0;
+                for (int i = 0; i < 256; ++i)
+                    history.update(other, 0, ProofDisproof::no_checkmate(), true);
+                history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+                relative &= ratings.scores[0] == -8;
+                history.reset();
+                history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+                relative &= ratings.scores[0] == 0;
+            }
+            tester.test("GPS relative move history saturates, reverses and resets", relative);
             tester.test("GPS move history ages, skips loops and resets between roots", learned);
             ChildSelection first(100, 2), second(100, 2, helper.worker);
             for (auto* selection : {&first, &second}) {
