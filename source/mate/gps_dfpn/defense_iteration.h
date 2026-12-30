@@ -155,8 +155,8 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
                                                    : DefenseIterationStatus::FinalChild;
             return out;
         }
-        const int score = policy.scores && !value.is_final() && child.state.record.node_count == 0
-                        ? policy.scores[i] : 0;
+        const bool fresh = policy.scores && !value.is_final() && child.state.record.node_count == 0;
+        const int score = fresh ? policy.scores[i] : 0;
         std::uint32_t proof = value.proof();
         if (child.state.path)
         {
@@ -189,7 +189,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         else
             out.max_child_distance = parent_distance + 1;
         std::uint64_t disproof = value.disproof();
-        disproof += std::max(0, -score / 2);
+        disproof += std::max(0, -(fresh && policy.costs ? policy.costs[i] : score) / 2);
         if (!value.is_final() && use_working && policy.use_worker_cost())
             disproof += child.state.working;
         if (disproof > std::numeric_limits<std::uint32_t>::max()) return out;

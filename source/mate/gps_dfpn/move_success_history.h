@@ -45,7 +45,7 @@ class MoveSuccessHistory {
     struct Ratings {
         std::uint64_t context;
         bool relative;
-        std::int8_t scores[ChildFixedCapacity];
+        std::int8_t scores[ChildFixedCapacity], costs[ChildFixedCapacity];
         std::uint16_t history_keys[ChildFixedCapacity];
         std::uint16_t keys[ChildFixedCapacity];
     };
@@ -53,6 +53,7 @@ class MoveSuccessHistory {
     void rate(const Position& pos, const Children& children, ChildSearchPolicy& policy, Ratings& r) {
         const auto n = children.size();
         policy.scores = nullptr;
+        policy.costs = nullptr;
         if (n < 2 || n > ChildFixedCapacity) return;
         if (!initialized_) {
             if (!samples_) samples_.reset(new (std::nothrow) Samples);
@@ -127,18 +128,20 @@ class MoveSuccessHistory {
                                 std::abs(int(rank_of(to)) - int(rank_of(king))));
             const auto flags = int(type_of(piece)) + 16 * move.is_drop() + 32 * !pos.empty(to);
             r.keys[i] = std::uint16_t((Attack ? 0 : 8192) + 512 * volume + 64 * std::min(open, 7) + flags);
-            int score = samples_->family[r.keys[i]].rating;
+            const int score = samples_->family[r.keys[i]].rating;
+            r.scores[i] = std::int8_t(score);
             if (r.relative) {
                 const int dx = int(file_of(to)) - int(file_of(king));
                 const int dy = int(rank_of(to)) - int(rank_of(king));
                 const int group = (Attack ? 0 : 32) + int(type_of(piece)) + 16 * move.is_drop();
                 r.history_keys[i] = std::uint16_t(512 * group + 17 * (8 + dx) + 8 + dy);
-                score += samples_->history[r.history_keys[i]] / 1024;
+                // 相対位置は未展開の子のコストだけに反映。同点時には従来の成功率を使う。
+                r.costs[i] = std::int8_t(score + samples_->history[r.history_keys[i]] / 1024);
             }
-            r.scores[i] = std::int8_t(score);
             if (suggestion && suggestion == std::uint16_t(move.raw())) policy.preferred = int(i);
         }
         policy.scores = r.scores;
+        policy.costs = r.relative ? r.costs : r.scores;
     }
 
     void remember(const Ratings& r, Move move) {

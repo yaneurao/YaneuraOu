@@ -21,6 +21,7 @@ struct ChildSearchPolicy {
     bool split_moves = false;
     int preferred = -1;
     const std::int8_t* scores = nullptr;
+    const std::int8_t* costs = nullptr;
 
     static ChildSearchPolicy native(unsigned id) {
         constexpr std::uint32_t unit = 1u << 16;

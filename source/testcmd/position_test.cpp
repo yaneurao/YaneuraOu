@@ -6944,17 +6944,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 for (int i = 0; i < 256; ++i)
                     history.update(other, 0, ProofDisproof::checkmate(), true);
                 history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
-                relative &= ratings.scores[0] == 8;
+                relative &= ratings.scores[0] == 0 && rankedPolicy.costs[0] == 8;
                 auto shallow = helper.for_attack(127);
                 history.rate<true>(pos, promotionNode.children, shallow, ratings);
-                relative &= ratings.scores[0] == 0;
+                relative &= ratings.scores[0] == 0 && shallow.costs[0] == 0;
                 for (int i = 0; i < 256; ++i)
                     history.update(other, 0, ProofDisproof::no_checkmate(), true);
                 history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
-                relative &= ratings.scores[0] == -8;
+                relative &= ratings.scores[0] == 0 && rankedPolicy.costs[0] == -8;
                 history.reset();
                 history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
-                relative &= ratings.scores[0] == 0;
+                relative &= ratings.scores[0] == 0 && rankedPolicy.costs[0] == 0;
             }
             tester.test("GPS relative move history saturates, reverses and resets", relative);
             tester.test("GPS move history ages, skips loops and resets between roots", learned);
