@@ -6970,17 +6970,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 rate(last);
                 bool ok = rankedPolicy.bonuses && ratings.bonuses[0] == 0;
                 if (ok) {
-                    history.update(ratings, 0, ProofDisproof::checkmate(), true);
-                    rate(last);
-                    ok &= ratings.bonuses[0] == 1 && ratings.bonuses[1] == 0;
+                    // 初回は±512で同点を維持し、同じ結果が続くと±992で順位を変える。
+                    for (int i = 1; i <= 2; ++i) {
+                        history.update(ratings, 0, ProofDisproof::checkmate(), true);
+                        rate(last);
+                        ok &= ratings.bonuses[0] == (i == 2 ? 1 : 0) && ratings.bonuses[1] == 0;
+                    }
                     rate(alternate);
                     ok &= ratings.bonuses[0] == 0;
                     pos_init("4k4/9/4pR3/9/9/9/9/9/K8 b - 1");
                     rate(last);
                     ok &= ratings.bonuses[0] == 0;
-                    history.update(ratings, 0, ProofDisproof::no_checkmate(), true);
-                    rate(alternate);
-                    ok &= ratings.bonuses[0] == -1;
+                    for (int i = 1; i <= 2; ++i) {
+                        history.update(ratings, 0, ProofDisproof::no_checkmate(), true);
+                        rate(alternate);
+                        ok &= ratings.bonuses[0] == (i == 2 ? -1 : 0);
+                    }
                     history.reset();
                     rate(last);
                     ok &= ratings.bonuses[0] == 0;
