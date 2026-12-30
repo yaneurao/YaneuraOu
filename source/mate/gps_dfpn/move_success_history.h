@@ -213,9 +213,9 @@ class MoveSuccessHistory {
                 if (r.ordered) {
                     const auto idx = r.indices[i];
                     // Q8 の重みは継続履歴・駒取りともに512。
-                    // 初回更新（±512）程度の履歴では同点を崩さず、探索先を分散する。
+                    // 成功は初回から優先し、失敗1回分の履歴だけでは順位を下げない。
                     const int h = (*ordering_)[idx];
-                    r.bonuses[i] = std::int8_t(std::abs(h) <= 512 ? 0 : h / 512);
+                    r.bonuses[i] = std::int8_t(h == -512 ? 0 : h / 512);
                 }
             }
             if (suggestion && suggestion == std::uint16_t(move.raw())) policy.preferred = int(i);

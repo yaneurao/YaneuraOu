@@ -6970,11 +6970,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 rate(last);
                 bool ok = rankedPolicy.bonuses && ratings.bonuses[0] == 0;
                 if (ok) {
-                    // 初回は±512で同点を維持し、同じ結果が続くと±992で順位を変える。
+                    // 初回の成功（+512）は加点し、失敗は2回続いたとき（−992）から減点する。
                     for (int i = 1; i <= 2; ++i) {
                         history.update(ratings, 0, ProofDisproof::checkmate(), true);
                         rate(last);
-                        ok &= ratings.bonuses[0] == (i == 2 ? 1 : 0) && ratings.bonuses[1] == 0;
+                        ok &= ratings.bonuses[0] == 1 && ratings.bonuses[1] == 0;
                     }
                     rate(alternate);
                     ok &= ratings.bonuses[0] == 0;
