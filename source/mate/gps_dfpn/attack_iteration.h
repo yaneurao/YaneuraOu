@@ -184,7 +184,14 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                 // Smoothでは合流を個別に分類せず、反証数の寄与を割り引く。
                 // 経路上の循環と解決済みの手はここに来ない。
                 if constexpr (Smooth) {
-                    if (policy.split_moves && !child.state.working && proof < freeProof) {
+                    // 受方と同様、同点の未担当手にはワーカーごとに異なる順位を使う。
+                    if (policy.split_moves && !child.state.working
+                        && (proof < freeProof
+                            || (proof == freeProof && freeIndex < node.children.size()
+                                && selection.prefer_worker_index(i, freeIndex)
+                                // 同一の移動元・移動先なら、直前の成りを優先する。
+                                && !(i == freeIndex + 1
+                                     && std::uint16_t(node.children.move_at(freeIndex).raw() ^ child.move.raw()) == MOVE_PROMOTE)))) {
                         freeProof = proof;
                         freeIndex = i;
                     }
