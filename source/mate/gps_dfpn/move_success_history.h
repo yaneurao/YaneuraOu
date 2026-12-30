@@ -135,7 +135,7 @@ class MoveSuccessHistory {
                 const int dy = int(rank_of(to)) - int(rank_of(king));
                 const int group = (Attack ? 0 : 32) + int(type_of(piece)) + 16 * move.is_drop();
                 r.history_keys[i] = std::uint16_t(512 * group + 17 * (8 + dx) + 8 + dy);
-                // 相対位置は未展開の子のコストだけに反映。同点時には従来の成功率を使う。
+                // 未展開の子のコストに反映し、受方の未担当手では同点比較にも使う。
                 r.costs[i] = std::int8_t(score + samples_->history[r.history_keys[i]] / 1024);
             }
             if (suggestion && suggestion == std::uint16_t(move.raw())) policy.preferred = int(i);

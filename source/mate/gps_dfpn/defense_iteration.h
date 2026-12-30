@@ -201,7 +201,10 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
             freeIndex = i;
             freeDisproof = static_cast<std::uint32_t>(disproof);
         }
-        selection.add(i, static_cast<std::uint32_t>(disproof), proof, value.proof(), score);
+        // 未展開で担当者のいない応手は、反証数が同じなら守備玉からの
+        // 相対位置を含む成功率を比較する。反証数と探索閾値は変えない。
+        const int tieScore = fresh && policy.costs && !child.state.working ? policy.costs[i] : score;
+        selection.add(i, static_cast<std::uint32_t>(disproof), proof, value.proof(), tieScore);
         if (blocked && !blocked->test(i))
             available.add(i, static_cast<std::uint32_t>(disproof), proof, value.proof());
         // 合流の可能性が消えた後は、この巡回で targets を参照することはない。
