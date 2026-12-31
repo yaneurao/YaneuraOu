@@ -1863,6 +1863,24 @@ class BasicDfpnSolver {
                   visit.path_record().distance, nullptr, bool(working), false, nullptr, nullptr, false, policy);
             };
             auto it = short_search_.native_move_generation ? select(std::true_type{}) : select(std::false_type{});
+            if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
+                // 深い投機手だけは選択から着手までに他の担当が入っていないか確認する。
+                // 別の投機手がなければ元の手を探索する。再選択は1回で打ち切る。
+                if (policy.split_moves && it.alternative && it.status == AttackIterationStatus::Descend
+                    && !records.depth_scoped()) {
+                    auto child = node.children[it.next_index];
+                    const auto key = child_key_without_move(pos, child.move);
+                    Record current;
+                    if (key && records.probe_exact(key->board, key->stands[BLACK], key->stands[WHITE], current)
+                        && current.working_threads && !current.proof_disproof.is_final()) {
+                        child.state.working = current.working_thread_count();
+                        auto retry = select(std::true_type{});
+                        child.state.working = 0;
+                        if (retry.alternative && retry.status == AttackIterationStatus::Descend)
+                            it = std::move(retry);
+                    }
+                }
+            }
             first = false;
             if (!short_search_.native_move_generation)
                 node.record.dag_moves = std::move(it.dag_moves);

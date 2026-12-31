@@ -22,6 +22,7 @@ enum class AttackIterationStatus { Descend, Threshold, NodeLimit, NoCandidate, B
 
 struct AttackIteration {
     AttackIterationStatus status = AttackIterationStatus::Unsupported;
+    bool alternative = false;
     std::size_t next_index; // 本家の next_i と同じく、未選択なら子の総数。
     std::uint32_t minimum = 0;
     std::uint32_t second = 0;
@@ -256,6 +257,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             if (freeIndex < node.children.size() && freeProof <= out.minimum + 2
                 && freeProof < out.threshold.proof() && freeProof < node_limit - nodes
                 && node.children[out.next_index].state.working) {
+                out.alternative = true;
                 out.next_index = freeIndex;
                 // 選んだ子が直ちに閾値で戻るのを避ける。
                 second = std::max(second, freeProof);
