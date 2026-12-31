@@ -22,7 +22,7 @@
 # YANEURAOU_ENGINE_KPPT          : KPPT型評価関数
 # YANEURAOU_ENGINE_KPP_KKPT      : KPP_KKPT型評価関数
 # YANEURAOU_ENGINE_MATERIAL      : 駒得のみの評価関数(複数変種あり。MATERIAL_LEVELで選択できる)
-# YANEURAOU_MATE_ENGINE          : やねうら王 詰将棋solver (2020/12/29～)
+# YANEURAOU_ENGINE_MATE          : やねうら王 詰将棋solver (旧名 YANEURAOU_MATE_ENGINE も使用可)
 # USER_ENGINE                    : USER定義エンジン
 
 # YANEURAOU_ENGINE_DEEP_TENSOR_RT_UBUNTU : ふかうら王(dlshogi互換エンジン) , TensorRT使用 , Ubuntu用build。
@@ -41,7 +41,7 @@ YANEURAOU_EDITION = YANEURAOU_ENGINE_NNUE
 #YANEURAOU_EDITION = YANEURAOU_ENGINE_KPP_KKPT
 #YANEURAOU_EDITION = YANEURAOU_ENGINE_MATERIAL
 #YANEURAOU_EDITION = YANEURAOU_ENGINE_DEEP_TENSOR_RT_UBUNTU
-#YANEURAOU_EDITION = YANEURAOU_MATE_ENGINE
+#YANEURAOU_EDITION = YANEURAOU_ENGINE_MATE
 #YANEURAOU_EDITION = USER_ENGINE
 
 # ターゲットCPU (target cpu)
@@ -118,6 +118,11 @@ PGO_BENCH    ?= 1024 1 14 default depth
 PGO_TIMEOUT  ?= 600
 # llvm-profdataはClangと同じディレクトリやバージョン付きの名前から自動検索する。
 PGO_PROFDATA ?=
+
+# 詰将棋版の新しいEdition名を、既存のソースとビルド条件で使うマクロ名に統一する。
+ifeq ($(YANEURAOU_EDITION),YANEURAOU_ENGINE_MATE)
+    override YANEURAOU_EDITION := YANEURAOU_MATE_ENGINE
+endif
 
 # YANEURAOU_ENGINE_ 以降を architecture 名として扱う。
 # NNUE_ prefix は任意で、SFNN_* もNNUE系のarchitectureとして解釈する。
@@ -704,7 +709,7 @@ endif
 
 ifeq ($(MATE_ENGINE_INSTANCE_SMOKE),1)
 ifneq ($(YANEURAOU_EDITION),YANEURAOU_MATE_ENGINE)
-$(error MATE_ENGINE_INSTANCE_SMOKE=1 requires YANEURAOU_MATE_ENGINE)
+$(error MATE_ENGINE_INSTANCE_SMOKE=1 requires YANEURAOU_ENGINE_MATE or YANEURAOU_MATE_ENGINE)
 endif
 # 実装ファイルをテスト側で読み込み、２つの詰将棋エンジンを検証する。
 SOURCES := $(filter-out main.cpp engine/yaneuraou-mate-engine/yaneuraou-mate-search.cpp,$(SOURCES)) testcmd/mate_engine_instance_smoke.cpp
@@ -715,7 +720,7 @@ ifeq ($(MATE_ENGINE_INSTANCE_SMOKE),1)
 $(error GPS_ENGINE_INTERFACE_CORPUS and MATE_ENGINE_INSTANCE_SMOKE cannot be combined)
 endif
 ifneq ($(YANEURAOU_EDITION),YANEURAOU_MATE_ENGINE)
-$(error GPS_ENGINE_INTERFACE_CORPUS=1 requires YANEURAOU_MATE_ENGINE)
+$(error GPS_ENGINE_INTERFACE_CORPUS=1 requires YANEURAOU_ENGINE_MATE or YANEURAOU_MATE_ENGINE)
 endif
 # USI経由と直接呼び出しの局面集比較用main。
 SOURCES := $(filter-out main.cpp,$(SOURCES)) testcmd/gps_engine_interface_corpus.cpp
