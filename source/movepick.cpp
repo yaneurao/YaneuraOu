@@ -263,7 +263,7 @@ bool sort(ExtMove* begin, ExtMove* end, int limit) {
 
     int passed = 0;
     for (int i = 0; i < count; i += 64)
-        passed += _mm_popcnt_u64(masks[i / 64]);
+        passed += POPCNT64(masks[i / 64]);
     // 小さい集合でも、既に調べた閾値と位置を使う。対象外の手を再走査しない。
     if (passed <= MoveSorter::MAX_ELEMENTS) {
         MoveSorter sorter;
