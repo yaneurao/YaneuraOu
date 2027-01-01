@@ -150,7 +150,7 @@ class YaneuraOuMateWorker final : public Generic::Worker {
     TimePoint pvPeriod = 0;
     TimePoint nextPv = 0;
 
-    void print_pv(const ElapsedTimer& time) {
+    void print_pv(const ElapsedTimer& time, bool final = false) {
         auto elapsed        = std::max(TimePoint(1), time.elapsed());
         u64  nodes_searched = solver.get_nodes_searched();
 
@@ -159,7 +159,7 @@ class YaneuraOuMateWorker final : public Generic::Worker {
 
         sync_cout << "info time " << elapsed << " nodes " << nodes_searched << " nps " << nps
                   << " hashfull " << solver.hashfull() << " pv"
-                  << USIEngine::move(solver.get_current_pv()) << sync_endl;
+                  << USIEngine::move(final && gpsGoal ? solver.get_pv() : solver.get_current_pv()) << sync_endl;
     }
 
     void ensure_search_thread() {
@@ -264,6 +264,8 @@ class YaneuraOuMateWorker final : public Generic::Worker {
         // このWorkerが時間切れを監視してdfpn_stop()を呼ぶ。
         // 共通APIの監視スレッドを探索ごとに重複して起動しない。
         config.max_time_ms = 0;
+        const TimePoint pvInterval = options["PvInterval"];
+        config.report_progress_pv = gpsGoal && pvInterval != 0;
         config.goal = activeGoal;
         solver.set_config(config);
 
@@ -280,7 +282,6 @@ class YaneuraOuMateWorker final : public Generic::Worker {
         TimePoint completedAt = 0;
 
         TimePoint lastPvOutput = 0;                      // 前回のPV出力時刻
-        TimePoint pvInterval   = options["PvInterval"];  // PV出力間隔
 
         // USIの無制限指定はINT32_MAX。GPSdfpnは外部stopが直接届くため、
         // 時間制限がなければ途中PVの有無にかかわらずメインワーカーで探索できる。
@@ -344,7 +345,7 @@ class YaneuraOuMateWorker final : public Generic::Worker {
 #endif
 
         // 最後に必ず1回PVを出力する。
-        print_pv(time);
+        print_pv(time, true);
 
         if (limits.mate && completedAt >= limits.mate)
         {

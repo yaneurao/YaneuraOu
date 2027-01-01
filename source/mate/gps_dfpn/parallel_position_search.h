@@ -156,7 +156,7 @@ inline PositionParallelResult run_position_parallel(
   PositionParallelProgress* progress = nullptr, bool from_root = false,
   unsigned char* path_storage = nullptr, unsigned char* twin_storage = nullptr,
   WorkerPositions* reusable_positions = nullptr, bool contiguous_storage = false,
-  PositionParallelResult output = {}) {
+  PositionParallelResult output = {}, PvProgress* pv = nullptr) {
     // 呼び出し元から前回の結果を受け取り、配列の容量だけを再利用する。
     output.started = output.position_allocation_failed = false;
     output.winner.reset();
@@ -255,7 +255,7 @@ inline PositionParallelResult run_position_parallel(
         output.workers[i] = positions.solver(i).search(positions[i], worker_limit, depth_limit, proof_tree_node_limit,
           external_stop, worker_collection, record_collection, output.worker_table_limits[i], short_search,
           progress ? progress->slot(i) : nullptr, progress ? progress->worker_memory(i) : nullptr,
-          nullptr, {}, &group_stop, slice(path_storage, table_limits.path_record_bytes),
+          i == 0 ? pv : nullptr, {}, &group_stop, slice(path_storage, table_limits.path_record_bytes),
           slice(twin_storage, table_limits.path_twin_bytes), initial_nodes);
     };
     auto run_worker = [&](std::size_t i) {
@@ -312,7 +312,8 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
   std::uint64_t proof_tree_node_limit, const std::atomic<bool>* external_stop,
   ShortSearchConfig short_search = {}, PositionParallelProgress* progress = nullptr, bool from_root = false,
   unsigned char* storage = nullptr, WorkerPositions* reusable_positions = nullptr,
-  ConcurrentPositionRecordTable::ShardStorage* reusable_shards = nullptr, PositionParallelResult previous = {}) {
+  ConcurrentPositionRecordTable::ShardStorage* reusable_shards = nullptr, PositionParallelResult previous = {},
+  PvProgress* pv = nullptr) {
     const auto plan = position_parallel_arena_plan(total_arena_bytes, count);
     if (!executor || count == 0 || count > 32 || !plan) {
         if (progress) progress->reset(0);
@@ -336,7 +337,7 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
     auto result = run_position_parallel(root, *records, count, executor, node_limit, depth_limit, proof_tree_node_limit,
                                         external_stop, paths, positions, *plan, short_search, total_arena_bytes,
                                         progress, from_root, path, twin, reusable_positions, storage != nullptr,
-                                        std::move(previous));
+                                        std::move(previous), pv);
     result.position_allocation_failed = arena.allocation_failed();
     // 全ワーカーが戻り、この局面表と専用arenaはここで寿命を終える。
     // 再利用する区画からは各表を外し、記録本体はarenaごと解放する。

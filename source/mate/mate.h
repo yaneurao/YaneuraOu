@@ -275,6 +275,7 @@ namespace Mate::Dfpn
 		int max_game_ply = 0; // 対局の終局手数による絶対上限。0は制限なし。
 		// 明示指定は対応するソルバーだけが受け付ける。
 		MateRepetitionPolicy repetition = MateRepetitionPolicy::SolverDefault;
+		bool report_progress_pv = false; // GPSdfpnの探索中の手順を取得する。確定PVとは独立。
 	};
 
 	// df-pn詰将棋ルーチンのinterface

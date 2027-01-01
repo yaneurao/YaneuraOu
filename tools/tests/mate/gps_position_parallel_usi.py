@@ -233,7 +233,8 @@ try:
         send('isready')
         until('readyok')
         # 以前の局面は並列探索で最初の通知より早く終了する。図巧第1番を使用。
-        send('position sfen 1pG1B4/Gs+P6/pP7/n1ls5/3k5/nL4+r1b/1+p1p+R4/1S7/2N6 b SP2g1n2l11p 1')
+        puzzle = '1pG1B4/Gs+P6/pP7/n1ls5/3k5/nL4+r1b/1+p1p+R4/1S7/2N6 b SP2g1n2l11p 1'
+        send('position sfen ' + puzzle)
         send('go mate infinite')
         progress = []
         while True:
@@ -243,10 +244,15 @@ try:
             progress.append(line)
             if line.startswith('info time ') and nodes([line]) and nodes([line])[-1] >= 100:
                 usage = re.search(r'\bhashfull (\d+)', line)
-                if usage and 0 < int(usage.group(1)) <= 1000:
+                if usage and 0 < int(usage.group(1)) <= 1000 and ' pv ' in line:
                     break
         send('stop')
-        until('checkmate ')
+        stopped = until('checkmate ')
+        pv = line.split(' pv ', 1)[1].split()
+        if verify_line(puzzle, pv) not in ('line does not end in mate', 'verified line', 'repetition'):
+            raise AssertionError(('invalid live PV', line))
+        if stopped[-1] == 'checkmate none' and ' pv ' in stopped[-2]:
+            raise AssertionError(('unfinished PV in final output', stopped[-2:]))
         send('position sfen ' + positions[0][0])
         send('go mate 10000 nodes 10000 depth 1')
         output = until('checkmate ')
@@ -271,10 +277,20 @@ try:
     send('setoption name USI_Hash value 4096')
     send('isready')
     until('readyok')
+    for goal in ('OptimalLine', 'IntendedLine'):
+        send('setoption name MateGoal value ' + goal)
+        sample = solve(hard, ' nodes 50000')
+        paths = [line.split(' pv ', 1)[1].split() for line in sample[:-2] if ' pv ' in line]
+        if not paths or verify_line(hard, paths[0]) not in ('line does not end in mate', 'verified line'):
+            raise AssertionError(('missing or invalid live PV', goal, sample[-5:]))
+    send('setoption name MateGoal value AnyMate')
+    send('setoption name PvInterval value 0')
     send('position sfen ' + hard)
     send('go mate infinite')
     output = until('checkmate ', None)
     moves = output[-1].split()[1:]
+    if len(nodes(output)) != 1 or output[-2].split(' pv ')[-1].split() != moves:
+        raise AssertionError(('PvInterval=0 should only emit the final PV', output[-5:]))
     if not moves or moves[0] in ('none', 'nomate', 'timeout') or verify_line(hard, moves) != 'verified line':
         raise AssertionError(('unlimited proof traversal', output[-5:]))
     # A fixed proof graph can finish within this shared node budget where

@@ -119,6 +119,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         cycle_progress_.reset();
 #endif
         pv_progress_.clear();
+        // 主ワーカーの経路だけを表示する。補助ワーカーの投機手は混ぜない。
+        auto* progressPv = config_set_ && config_.report_progress_pv ? &pv_progress_ : nullptr;
         pv_.clear();
         reason_ = nullptr;
         config_error_ = nullptr;
@@ -171,7 +173,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             }
             HistoryBoundedProof proof;
             auto line = proof.shortest(*pos, depth, node_limit ? node_limit : std::numeric_limits<u64>::max(),
-                                       &stop, progress_.slot(0), intended);
+                                       &stop, progress_.slot(0), intended, progressPv);
             if (stop.load(std::memory_order_relaxed)) return Move::none();
             if (line.status == ProofLineStatus::MissingProof && !proof.reached_boundary())
                 return Move::null();
@@ -255,7 +257,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         }
         group_ = run_position_parallel_with_arena_budget(
           root, table_bytes_, workers_, executor_, node_limit, depth, std::numeric_limits<u64>::max(),
-          &stop, search_config, &progress_, from_root, storage_.get(), &positions_, &shards_, std::move(group_));
+          &stop, search_config, &progress_, from_root, storage_.get(), &positions_, &shards_, std::move(group_),
+          progressPv);
         const auto& group = group_;
         if (!group.started) {
             out_of_memory_.store(true, std::memory_order_relaxed);

@@ -14,6 +14,7 @@
 #include "check_moves.h"
 #include "exact_repetition_history.h"
 #include "proof_line.h"
+#include "pv_progress.h"
 #include "repetition_history.h"
 #include "short_mate.h"
 
@@ -46,7 +47,8 @@ class HistoryBoundedProof {
     // 浅い反復で全初手を反証済みなら、根では最初の証明で打ち切れる。
     ProofLine shortest(Position& pos, int depth, std::uint64_t limit,
                        const std::atomic<bool>* stop, std::atomic<std::uint64_t>* progress,
-                       bool intended = false) {
+                       bool intended = false, PvProgress* pv = nullptr) {
+        pv_ = pv;
         const std::vector<ExactHistoryPosition> root{ExactHistoryPosition(pos)};
         intended_ = intended;
         twofold_ = true;
@@ -64,6 +66,7 @@ class HistoryBoundedProof {
         base_ = 0;
         exactHistory_.set_twofold_search(false);
         refutations_.clear();
+        pv_ = nullptr;
         intended_ = false;
         twofold_ = false;
         return line;
@@ -150,6 +153,8 @@ class HistoryBoundedProof {
         if (nodes_ >= limit_) return ProofLineStatus::NodeLimit;
         ++nodes_;
         if (progress_) progress_->store(base_ + nodes_, std::memory_order_relaxed);
+        if (pv_ && !path_.empty() && (base_ + nodes_) % pv_->interval() == 0)
+            pv_->publish(path_);
         return ProofLineStatus::Complete;
     }
 
@@ -385,7 +390,9 @@ class HistoryBoundedProof {
                 const int reduction = intended_ && !best.no_surplus ? 1 : 2;
                 childRemaining = std::min(childRemaining, static_cast<int>(best.moves.size()) - reduction);
             }
+            if (pv_) path_.push_back(move);
             auto child = search(pos, childRemaining, ply + 1, has_line_hint && move == hint_move, child_node);
+            if (pv_) path_.pop_back();
             const bool left = exact_history_ ? exactHistory_.leave() : history_.leave();
             assert(left);
             (void) left;
@@ -447,6 +454,8 @@ class HistoryBoundedProof {
     bool exact_history_ = false;
     bool adjudicate_ = false;
     const std::atomic<bool>* stop_ = nullptr;
+    PvProgress* pv_ = nullptr;
+    std::vector<Move> path_;
     std::atomic<std::uint64_t>* progress_ = nullptr;
     Color attack_ = BLACK;
     int root_plies_ = 0;
