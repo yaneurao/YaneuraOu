@@ -106,12 +106,15 @@ struct NNZInfo {
                 // ビットマスクから非ゼロ要素のインデックスを集める。
                 const __mmask16 nnzMask = _mm512_test_epi32_mask(neurons, neurons);
                 const __m512i   nnzV    = _mm512_maskz_compress_epi32(nnzMask, indices);
+        #if defined(NNUE_CYF_SYMDEDUP) && defined(USE_VNNI)
+                // values がない構成では Clang が if constexpr の破棄側でも名前解決するため、参照を除く。
                 if constexpr (PackValues)
                 {
                     _mm512_storeu_si512(info.nnz + count, nnzV);
                     _mm512_storeu_si512(info.values + count, _mm512_maskz_compress_epi32(nnzMask, neurons));
                 }
                 else
+        #endif
                     _mm512_mask_cvtepi32_storeu_epi16(info.nnz + count, 0xFFFF, nnzV);
                 count += popcount(nnzMask);
                 indices = _mm512_add_epi32(indices, increment);
