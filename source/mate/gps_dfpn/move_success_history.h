@@ -144,9 +144,9 @@ class MoveSuccessHistory {
                 static const auto vicinity = [] {
                     std::array<Bitboard, SQ_NB> table;
                     for (int i = 0; i < SQ_NB; ++i) {
-                        auto near = Attacks::kingEffect(Square(i));
-                        auto zone = near;
-                        while (near) zone |= Attacks::kingEffect(near.pop_lsb());
+                        auto adjacent = Attacks::kingEffect(Square(i));
+                        auto zone = adjacent;
+                        while (adjacent) zone |= Attacks::kingEffect(adjacent.pop_lsb());
                         table[i] = zone ^ Square(i);
                     }
                     return table;
