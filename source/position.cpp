@@ -12,6 +12,7 @@
 #include <cassert>
 #include <cctype>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <initializer_list>
 #include <iomanip>
@@ -637,9 +638,15 @@ Key Position::compute_material_key() const {
 
 
 #if !STOCKFISH
+// LONG_EFFECT_LIBRARY では公開の利き表と非公開の盤面が混在し、Position は標準レイアウト型にならない。
+// offsetof を使わず、実体の先頭から履歴領域の直前までのバイト数を求める。
+usize Position::board_state_size() const {
+    return reinterpret_cast<std::uintptr_t>(&stateIdx) - reinterpret_cast<std::uintptr_t>(this);
+}
+
 // 局面の本体と最初の状態だけを初期化し、未使用の履歴領域は触らない。
 void Position::reset_state() {
-    std::memset(static_cast<void*>(this), 0, offsetof(Position, stateIdx));
+    std::memset(static_cast<void*>(this), 0, board_state_size());
     stateIdx = 0;
     st = &stateInfos[0];
     std::memset(static_cast<void*>(st), 0, sizeof(StateInfo));
@@ -733,7 +740,7 @@ void Position::copy_state_infos(const Position& other) {
 #if !STOCKFISH
 void Position::copy_from(const Position& other) {
     assert(this != &other);
-    std::memcpy(static_cast<void*>(this), &other, offsetof(Position, stateIdx));
+    std::memcpy(static_cast<void*>(this), &other, board_state_size());
     copy_state_infos(other);
 }
 
@@ -741,7 +748,7 @@ void Position::copy_from(const Position& other) {
 bool Position::copy_mate_root_from(const Position& other, usize future_states) {
     if (this == &other || future_states >= MAX_HIST)
         return false;
-    std::memcpy(static_cast<void*>(this), &other, offsetof(Position, stateIdx));
+    std::memcpy(static_cast<void*>(this), &other, board_state_size());
     stateIdx = 0;
     stateInfos[0] = *other.st;
     st = &stateInfos[0];
@@ -766,7 +773,7 @@ bool Position::copy_mate_history_from(const Position& other, usize history_limit
 #if defined(YANEURAOU_MATE_ENGINE)
     if (history > other.stateIdx) return false;
 #endif
-    std::memcpy(static_cast<void*>(this), &other, offsetof(Position, stateIdx));
+    std::memcpy(static_cast<void*>(this), &other, board_state_size());
     stateIdx = history;
     for (usize distance = 0; distance <= history; ++distance)
     {
@@ -791,7 +798,7 @@ void Position::reset_to_mate_root(const Position& root) {
         return;
     }
 #endif
-    std::memcpy(static_cast<void*>(this), &root, offsetof(Position, stateIdx));
+    std::memcpy(static_cast<void*>(this), &root, board_state_size());
     stateIdx = static_cast<usize>(root.rep_window());
     st = &stateInfos[stateIdx];
 }
@@ -800,7 +807,7 @@ void Position::reset_to_mate_root(const Position& root) {
 void Position::reset_to_root(const Position& root) {
     // copy_from(root) must have prepared the immutable root history once.
     // copy_from(root)で、書き換えないルート以前の履歴を先に準備しておく。
-    std::memcpy(static_cast<void*>(this), &root, offsetof(Position, stateIdx));
+    std::memcpy(static_cast<void*>(this), &root, board_state_size());
     const usize stateCount = std::min(root.stateIdx + 1, usize(std::max(16, MAX_REPETITION_PLY)) + 1);
     stateIdx = stateCount - 1;
     st = &stateInfos[stateIdx];

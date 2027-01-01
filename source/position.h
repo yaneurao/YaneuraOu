@@ -1146,6 +1146,7 @@ private:
     void put_hand_piece(Color c, PieceType pt);
     void remove_hand_piece(Color c, PieceType pt);
 
+    usize board_state_size() const;
     void reset_state();
     StateInfo* push_state();
     void pop_state();
