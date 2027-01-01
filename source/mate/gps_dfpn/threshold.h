@@ -32,21 +32,29 @@ inline std::uint64_t restrict_sum(std::uint64_t sum, std::uint32_t minimum,
     return sum;
 }
 
-// 子探索に渡す閾値。sumはOSLの集約・補正後、childは選択した子の元の値。
+// 攻方の子探索に渡す閾値。反証数の閾値は集計方法に対応する関数で逆算する。
 // すでに親の閾値に達した場合や値が表現範囲外なら、子探索を開始しない。
-inline std::optional<ProofDisproof> attack_child_threshold(
+template<typename DisproofBound>
+inline std::optional<ProofDisproof> attack_child_threshold_with(
   ProofDisproof parent, std::uint32_t second_proof, std::uint32_t proof_average,
-  std::uint32_t proof_cost, std::uint64_t sum_disproof, std::uint32_t child_disproof) {
+  std::uint32_t proof_cost, std::uint64_t sum_disproof, DisproofBound child_bound) {
     if (parent.is_final() || parent.proof() >= ProofDisproof::PROOF_LIMIT
         || parent.disproof() >= ProofDisproof::DISPROOF_LIMIT || sum_disproof >= parent.disproof())
         return std::nullopt;
     const auto bound = std::min<std::uint64_t>(std::uint64_t(second_proof) + proof_average,
                                                 parent.proof());
-    const auto disproof = std::uint64_t(parent.disproof()) - sum_disproof + child_disproof;
+    const auto disproof = child_bound(parent.disproof());
     if (bound <= proof_cost || disproof == 0 || disproof >= ProofDisproof::DISPROOF_LIMIT)
         return std::nullopt;
     return ProofDisproof(static_cast<std::uint32_t>(bound - proof_cost),
                          static_cast<std::uint32_t>(disproof));
+}
+
+inline std::optional<ProofDisproof> attack_child_threshold(
+  ProofDisproof parent, std::uint32_t second_proof, std::uint32_t proof_average,
+  std::uint32_t proof_cost, std::uint64_t sum_disproof, std::uint32_t child_disproof) {
+    return attack_child_threshold_with(parent, second_proof, proof_average, proof_cost, sum_disproof,
+      [&](std::uint32_t limit) { return limit - sum_disproof + child_disproof; });
 }
 
 inline std::optional<ProofDisproof> defense_child_threshold(

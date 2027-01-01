@@ -19,6 +19,10 @@ struct ChildSearchPolicy {
     std::uint32_t slack = 0;
 
     bool split_moves = false;
+    int preferred = -1;
+    const std::int8_t* scores = nullptr;
+    const std::int8_t* costs = nullptr;
+    const std::int8_t* bonuses = nullptr; // 同点時だけ使い、証明数・反証数には加えない。
 
     static ChildSearchPolicy native(unsigned id) {
         constexpr std::uint32_t unit = 1u << 16;
@@ -36,6 +40,12 @@ struct ChildSearchPolicy {
 
     ChildSearchPolicy for_defense(int depth) const {
         return {worker, slack, worker && depth >= 128 && slack != 0};
+    }
+
+    // 最有力手を他のワーカーが担当中なら、4人に1人は浅い分岐でも
+    // 僅差の未担当手を先に読む。相対履歴と探索閾値の深さ条件は維持する。
+    bool consider_unclaimed_moves() const {
+        return split_moves || (slack && worker % 4 == 1);
     }
 
     // OSL互換探索は担当人数を加算する。通常探索は閾値と同点順位で分散済み。
@@ -58,18 +68,27 @@ class ChildSelection {
         selected_(child_count), child_count_(child_count),
         minimum_(minimum_seed), second_(minimum_seed), worker_(worker) {}
 
+    bool prefer_worker_index(std::size_t index, std::size_t current) const {
+        const auto rank = [this](std::size_t i) { return (std::uint32_t(i) ^ worker_) * 0x9e3779b1u; };
+        return rank(index) < rank(current);
+    }
+
     void add(std::size_t index, std::uint32_t primary, std::uint32_t contribution,
-             std::uint32_t original_contribution) {
+             std::uint32_t original_contribution, int score = 0) {
         assert(index < child_count_);
         // 未選択時の番兵を同点で選ばない。補助ワーカーでは添字を異なる順に並べる。
-        const auto rank = [this](std::size_t i) { return (std::uint32_t(i) ^ worker_) * 0x9e3779b1u; };
-        if (primary < minimum_
-            || (primary == minimum_ && (worker_ ? selected_ < child_count_ && rank(index) < rank(selected_)
-                                                : contribution && contribution < selected_original_contribution_)))
+        const auto prefer = [&] {
+            if (selected_ == child_count_) return false;
+            if (score != best_score_) return score > best_score_;
+            return worker_ ? prefer_worker_index(index, selected_)
+                           : contribution && contribution < selected_original_contribution_;
+        };
+        if (primary < minimum_ || (primary == minimum_ && prefer()))
         {
             second_ = minimum_;
             minimum_ = primary;
             selected_ = index;
+            best_score_ = score;
             selected_original_contribution_ = original_contribution;
         }
         else if (primary < second_)
@@ -90,6 +109,7 @@ class ChildSelection {
     std::size_t child_count_;
     std::uint32_t minimum_;
     std::uint32_t second_;
+    int best_score_ = 0;
     std::uint32_t worker_;
     std::uint32_t selected_original_contribution_ = 0;
     std::uint64_t sum_ = 0;

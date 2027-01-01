@@ -155,6 +155,8 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
                                                    : DefenseIterationStatus::FinalChild;
             return out;
         }
+        const bool fresh = policy.scores && !value.is_final() && child.state.record.node_count == 0;
+        const int score = fresh ? policy.scores[i] : 0;
         std::uint32_t proof = value.proof();
         if (child.state.path)
         {
@@ -187,14 +189,25 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         else
             out.max_child_distance = parent_distance + 1;
         std::uint64_t disproof = value.disproof();
+        disproof += std::max(0, -(fresh && policy.costs ? policy.costs[i] : score) / 2);
         if (!value.is_final() && use_working && policy.use_worker_cost())
             disproof += child.state.working;
         if (disproof > std::numeric_limits<std::uint32_t>::max()) return out;
-        if (policy.split_moves && !value.is_final() && !child.state.working && disproof < freeDisproof) {
+        // 同点の未担当の応手に切り替える場合も、補助ワーカーごとに順位を変える。
+        if (policy.consider_unclaimed_moves() && !value.is_final() && !child.state.working
+            && (disproof < freeDisproof
+                || (disproof == freeDisproof && freeIndex < node.children.size()
+                    && selection.prefer_worker_index(i, freeIndex)))) {
             freeIndex = i;
             freeDisproof = static_cast<std::uint32_t>(disproof);
         }
-        selection.add(i, static_cast<std::uint32_t>(disproof), proof, value.proof());
+        // 未展開で担当者のいない応手は、反証数が同じなら守備玉からの
+        // 相対位置を含む成功率を比較する。反証数と探索閾値は変えない。
+        int tieScore = fresh && policy.costs && !child.state.working ? policy.costs[i] : score;
+        if (fresh && policy.bonuses) tieScore += policy.bonuses[i];
+        if (fresh && !child.state.working && int(i) == policy.preferred)
+            tieScore = 64;
+        selection.add(i, static_cast<std::uint32_t>(disproof), proof, value.proof(), tieScore);
         if (blocked && !blocked->test(i))
             available.add(i, static_cast<std::uint32_t>(disproof), proof, value.proof());
         // 合流の可能性が消えた後は、この巡回で targets を参照することはない。

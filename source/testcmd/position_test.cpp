@@ -6909,6 +6909,108 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && helper.for_attack(128).margin(100, 7) == 50
                         && helper.margin(100, 7) == 25 && helper.margin(1, 7) == 1
                         && helper.margin(ProofDisproof::PROOF_LIMIT, 7) == ProofDisproof::PROOF_LIMIT / 4);
+            bool unclaimed = !ChildSearchPolicy{}.consider_unclaimed_moves();
+            for (unsigned worker = 0; worker < 32; ++worker) {
+                const auto policy = ChildSearchPolicy::native(worker);
+                for (int depth : {0, 127, 128}) {
+                    const bool deep = depth >= 128 && worker != 0;
+                    const bool expected = deep || worker % 4 == 1;
+                    for (const auto& selection : {policy.for_attack(depth), policy.for_defense(depth)})
+                        unclaimed &= selection.consider_unclaimed_moves() == expected
+                                  && selection.split_moves == deep;
+                }
+            }
+            tester.test("GPS shallow speculation preserves deep history and main worker policy", unclaimed);
+            ChildSelection ranked(100, 3);
+            ranked.add(0, 100, 1, 1, 8);
+            tester.test("GPS history cannot promote a sentinel", ranked.next_index() == 3);
+            ranked.add(0, 5, 1, 1, -4);
+            ranked.add(1, 5, 2, 2, 2);
+            ranked.add(2, 6, 1, 1, 8);
+            tester.test("GPS history only breaks ties", ranked.next_index() == 1
+                        && ranked.minimum() == 5 && ranked.second() == 5 && ranked.sum() == 5);
+            MoveSuccessHistory history;
+            MoveSuccessHistory::Ratings ratings;
+            auto rankedPolicy = main;
+            history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+            bool learned = rankedPolicy.scores && rankedPolicy.scores[0] == 0;
+            if (learned) {
+                history.update(ratings, 0, ProofDisproof::loop_detection(), true);
+                history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+                learned &= ratings.scores[0] == 0;
+                for (int i = 0; i < 2048; ++i)
+                    history.update(ratings, 0, ProofDisproof::checkmate(), true);
+                history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+                learned &= ratings.scores[0] > 0;
+                history.reset();
+                history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+                learned &= ratings.scores[0] == 0;
+            }
+            // 同じ相対位置で候補数だけが変わる場合を模擬し、既存の成功率と分離して検査。
+            bool relative = learned;
+            if (relative) {
+                rankedPolicy = helper.for_attack(128);
+                history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+                auto other = ratings;
+                other.keys[0] ^= 512;
+                for (int i = 0; i < 256; ++i)
+                    history.update(other, 0, ProofDisproof::checkmate(), true);
+                history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+                relative &= ratings.scores[0] == 0 && rankedPolicy.costs[0] == 8;
+                auto shallow = helper.for_attack(127);
+                history.rate<true>(pos, promotionNode.children, shallow, ratings);
+                relative &= ratings.scores[0] == 0 && shallow.costs[0] == 0;
+                for (int i = 0; i < 256; ++i)
+                    history.update(other, 0, ProofDisproof::no_checkmate(), true);
+                history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+                relative &= ratings.scores[0] == 0 && rankedPolicy.costs[0] == -8;
+                history.reset();
+                history.rate<true>(pos, promotionNode.children, rankedPolicy, ratings);
+                relative &= ratings.scores[0] == 0 && rankedPolicy.costs[0] == 0;
+            }
+            // 直前の手を変えると継続履歴だけが変わる。駒取りは同じ表の別領域を使う。
+            {
+                history.reset();
+                AttackChildren choices;
+                choices.push_back(plainCheck, {});
+                choices.push_back(promoteCheck, {});
+                const auto last = make_move(SQ_61, SQ_51, W_KING);
+                const auto alternate = make_move(SQ_41, SQ_51, W_KING);
+                auto rate = [&](Move previous) {
+                    history.rate<true>(pos, choices, rankedPolicy, ratings, previous);
+                };
+                rate(last);
+                bool ok = rankedPolicy.bonuses && ratings.bonuses[0] == 0;
+                if (ok) {
+                    // 初回の成功（+512）は加点し、失敗は2回続いたとき（−992）から減点する。
+                    for (int i = 1; i <= 2; ++i) {
+                        history.update(ratings, 0, ProofDisproof::checkmate(), true);
+                        rate(last);
+                        ok &= ratings.bonuses[0] == 1 && ratings.bonuses[1] == 0;
+                    }
+                    rate(alternate);
+                    ok &= ratings.bonuses[0] == 0;
+                    pos_init("4k4/9/4pR3/9/9/9/9/9/K8 b - 1");
+                    rate(last);
+                    ok &= ratings.bonuses[0] == 0;
+                    for (int i = 1; i <= 2; ++i) {
+                        history.update(ratings, 0, ProofDisproof::no_checkmate(), true);
+                        rate(alternate);
+                        ok &= ratings.bonuses[0] == (i == 2 ? -1 : 0);
+                    }
+                    history.reset();
+                    rate(last);
+                    ok &= ratings.bonuses[0] == 0;
+                    pos_init("4k4/9/5R3/9/9/9/9/9/K8 b - 1");
+                    rate(last);
+                    ok &= ratings.bonuses[0] == 0;
+                    rate(Move::none());
+                    ok &= !rankedPolicy.bonuses;
+                }
+                tester.test("GPS continuation and capture history learn separately and reset", ok);
+            }
+            tester.test("GPS relative move history saturates, reverses and resets", relative);
+            tester.test("GPS move history ages, skips loops and resets between roots", learned);
             ChildSelection first(100, 2), second(100, 2, helper.worker);
             for (auto* selection : {&first, &second}) {
                 selection->add(0, 100, 1, 1);
@@ -6949,7 +7051,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS promotion pair preserves DAG bits across word boundaries", pairBoundary);
         // 既に合流扱いの子と今回初めて印を付ける不成の反証数は最大値で集約。
         // 先に読み終えた成り手だけは、次の巡回から集約に加わる。
-        bool weakSum = true;
+        // 逆算した閾値の1つ前では親の閾値に届かず、閾値ちょうどで届く。
+        bool inverse = true;
+        for (unsigned d : {1u, 4u, 19u, 3000u, 67000000u})
+            for (unsigned p : {1u, 9u, 10000u})
+            {
+                const auto aggregate = [&](unsigned x) {
+                    SmoothDisproof a;
+                    a.add(100, 4);
+                    a.add(x, p);
+                    return a;
+                };
+                const auto a = aggregate(d);
+                for (unsigned gap : {1u, 5u, 1000u}) {
+                    const auto limit = static_cast<unsigned>(a.total()) + gap;
+                    const auto x = a.bound(limit, d, p);
+                    inverse &= x > d && x <= limit && aggregate(x-1).total() < limit
+                            && aggregate(x).total() >= limit;
+                }
+            }
+        tester.test("GPS Smooth inverts the disproof threshold", inverse);
+        bool smoothSum = true;
         bool pairSum = promotionIndex + 1 < promotionNode.children.size();
         for (std::size_t second : {2u, 63u, 64u, 65u, 149u, 150u, 151u})
         {
@@ -6973,11 +7095,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                         ProofDisproof(1000, 1000), 1, 0, 10000, false);
             const auto plain = select_attack_iteration<true>(pos, choices, promotionPath,
                                                              ProofDisproof(1000, 1000), 1, 0, 10000, false);
-            const auto weak = select_attack_iteration<true, true, true>(
+            const auto smooth = select_attack_iteration<true, true, true>(
               pos, choices, promotionPath, ProofDisproof(1000, 1000), 1, 0, 10000, false);
-            weakSum &= weak.status == AttackIterationStatus::Descend && weak.disproof_sum == 9
-                    && weak.next_index == second - 1 && weak.dag_moves.count() == 0 && weak.child_threshold
-                    && weak.child_threshold->disproof() == 998;
+            smoothSum &= smooth.status == AttackIterationStatus::Descend && smooth.disproof_sum == 9
+                    && smooth.next_index == second - 1 && smooth.dag_moves.count() == 0 && smooth.child_threshold
+                    && smooth.child_threshold->disproof() == 998;
             // 補助ワーカーだけが僅差の未担当手を選ぶ。親の値や探索上限は維持する。
             choices.children[0].state.working = 1;
             choices.children[0].state.record.proof_disproof = ProofDisproof(7, 7);
@@ -6987,17 +7109,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                   0, nullptr, true, false, nullptr, nullptr, false, ChildSearchPolicy::native(id).for_attack(depth));
             };
             const auto split = choose(1, 128, 1000);
-            weakSum &= split.next_index == second - 1 && split.minimum == 7 && split.disproof_sum == 9
+            smoothSum &= split.next_index == second - 1 && split.minimum == 7 && split.disproof_sum == 9
                     && split.child_threshold && split.child_threshold->proof() > 9
-                    && choose(0, 128, 1000).next_index == 0 && choose(1, 127, 1000).next_index == 0
+                    && choose(0, 128, 1000).next_index == 0 && choose(2, 127, 1000).next_index == 0
+                    && choose(1, 127, 1000).next_index == second - 1 && choose(1, 127, 9).next_index == 0
                     && choose(1, 128, 9).next_index == 0;
             choices.children[0].state.working = 0;
-            // 反証数の圧縮で、子の既存値が親の閾値を超えていても探索を進める。
+            // 最大の反証数だけで親の閾値に届く場合は、子に降りない。
             choices.children[0].state.record.proof_disproof = ProofDisproof(9, 3000);
-            const auto compressed = select_attack_iteration<true, true, true>(
+            const auto large = select_attack_iteration<true, true, true>(
               pos, choices, promotionPath, ProofDisproof(1000, 2000), 1, 0, 10000, false);
-            weakSum &= compressed.disproof_sum < 2000 && compressed.child_threshold
-                    && compressed.child_threshold->disproof() == 5000 - compressed.disproof_sum;
+            smoothSum &= large.disproof_sum == 3002 && !large.child_threshold
+                      && large.status == AttackIterationStatus::Threshold;
             choices.children[0].state.record.proof_disproof = ProofDisproof(9, 7);
             pairSum &= plain.status == first.status && plain.next_index == first.next_index
                     && plain.minimum == first.minimum && plain.second == first.second
@@ -7011,7 +7134,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             pairSum &= first.status == AttackIterationStatus::Descend && first.disproof_sum == 11
                     && next.status == AttackIterationStatus::Descend && next.disproof_sum == 7;
         }
-        tester.test("GPS WPNS counts active checks and bounds a nonmaximum child", weakSum && pairSum);
+        tester.test("GPS Smooth counts active checks and bounds a nonmaximum child", smoothSum && pairSum);
         tester.test("GPS promotion DAG changes disproof grouping within a pass", pairSum);
         {
             const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
@@ -10535,7 +10658,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             busy.children[0].state.working = 2;
             const auto native = select_defense_iteration<true>(
               pos, busy, rootPath, 0, ProofDisproof(1000, 1000), 1, 0, 10000, false,
-              nullptr, true, ChildSearchPolicy::native(1));
+              nullptr, true, ChildSearchPolicy::native(2).for_defense(127));
             const auto osl = select_defense_iteration<true>(
               pos, busy, rootPath, 0, ProofDisproof(1000, 1000), 1, 0, 10000, false, nullptr, true);
             auto chooseEscape = [&](unsigned id, int depth, unsigned limit) {
@@ -10547,7 +10670,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS deep defense helpers split close escapes within the threshold",
                         split.next_index == 1 && split.minimum == native.minimum && split.proof_sum == native.proof_sum
                         && split.child_threshold && split.child_threshold->disproof() > 4
-                        && chooseEscape(1, 129, 4).next_index == 0 && chooseEscape(1, 127, 1000).next_index == 0
+                        && chooseEscape(1, 129, 4).next_index == 0 && chooseEscape(2, 127, 1000).next_index == 0
+                        && chooseEscape(1, 127, 1000).next_index == 1 && chooseEscape(1, 127, 4).next_index == 0
                         && chooseEscape(0, 129, 1000).next_index == 0);
             tester.test("GPS native defense excludes worker count and OSL retains it",
                         native.minimum == 3 && native.next_index == 0

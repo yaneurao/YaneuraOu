@@ -70,13 +70,13 @@ struct ThreadCallable final: ThreadCallableBase {
 // size of 512KB by default, this is too low for deep searches, which require
 // somewhat more than 1MB stack, so adjust it to TH_STACK_SIZE.
 // The implementation calls pthread_create() with the stack size parameter
-// equal to the Linux 8MB default, on platforms that support it.
+// set by TH_STACK_SIZE on platforms that support it.
 // OSXではメインスレッド以外のスタックサイズが標準で512KBと小さく、
 // 1MBを超えるスタックを必要とする深い探索には足りないため、TH_STACK_SIZEに変更する。
-// 対応するプラットフォームでは、Linuxの標準値と同じ8MBのスタックサイズを指定して
+// 対応するプラットフォームでは、スタックサイズを明示して
 // pthread_create()を呼び出す。
 
-// largeStack指定時に8MBのスタックサイズを設定するスレッド生成ラッパー。
+// largeStack指定時にTH_STACK_SIZEのスタックサイズを設定するスレッド生成ラッパー。
 // 指定しない場合はプラットフォームの既定値を使う。
 
 class NativeThread {
@@ -84,7 +84,13 @@ class NativeThread {
     bool      running_ = false;
 
     // largeStack指定時に設定するスタックサイズ。
+#if defined(YANEURAOU_MATE_ENGINE) && defined(__linux__) && !defined(__EMSCRIPTEN__)
+    // GPSdfpn は1500手を超える手順でも再帰する。Clang 19 の PGO + LTO では
+    // ミクロコスモスで 8 MiB を使い切る。pthread の明示指定は ulimit -s より優先される。
+    static constexpr usize TH_STACK_SIZE = 32 * 1024 * 1024;
+#else
     static constexpr usize TH_STACK_SIZE = 8 * 1024 * 1024;
+#endif
 
     void start(NativeThreadOptions options, ThreadCallableBase* func) {
         pthread_attr_t attr_storage, *attr = &attr_storage;
