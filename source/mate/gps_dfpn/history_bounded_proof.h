@@ -6,7 +6,9 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <new>
 #include <optional>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -43,29 +45,37 @@ inline bool fourfold_definitely_not_mate(FourfoldCheck checking, Color attacker)
 // 履歴の切り詰めを検出できないため、Solverから呼ぶときは事前に履歴を再生・検証する。
 class HistoryBoundedProof {
    public:
-    // GPSdfpn の最短探索専用。根以前の履歴は呼び出し側で処理済み。
-    // 浅い反復で全初手を反証済みなら、根では最初の証明で打ち切れる。
-    ProofLine shortest(Position& pos, int depth, std::uint64_t limit,
-                       const std::atomic<bool>* stop, std::atomic<std::uint64_t>* progress,
-                       bool intended = false, PvProgress* pv = nullptr) {
+    // ワーカー専用領域。探索ごとに有効ビットだけを消し、使用する
+    // スロットに限って構築する。通常のdf-pn表とは同時に使わない。
+    void set_refutation_storage(unsigned char* memory, std::size_t bytes) {
+        static_assert(std::is_trivially_destructible_v<Refutation>);
+        if (bytes < sizeof(Refutation) + 1) return;
+        std::size_t count = 1;
+        while (count <= bytes / (sizeof(Refutation) + 1) / 2) count *= 2;
+        slots_ = memory;
+        mask_ = count - 1;
+        valid_ = memory + count * sizeof(Refutation);
+        std::fill_n(valid_, (count + 7) / 8, 0);
+    }
+
+    // 同じ問題の反復間でのみ反証を再利用する。初手を分担する場合も
+    // 根を履歴に含め、他の初手や経路に依存する反証を表に残さない。
+    ProofLine shortest_iteration(Position& pos, int plies, std::uint64_t limit,
+                                 const std::atomic<bool>* stop, std::atomic<std::uint64_t>* progress,
+                                 bool intended, PvProgress* pv, Move first = Move::none()) {
         pv_ = pv;
-        const std::vector<ExactHistoryPosition> root{ExactHistoryPosition(pos)};
         intended_ = intended;
         twofold_ = true;
         exactHistory_.set_twofold_search(true);
-        ProofLine line{ProofLineStatus::MissingProof, {}};
-        for (int plies = 1; plies <= depth; plies += 2) {
-            // 短い詰みでの初期化を避ける。通常のdf-pn表とは共有せず、同じ根の反復中だけ使う。
-            if (plies == 7) refutations_.resize(4096);
-            line = run(pos, plies, limit - base_, 0, stop, &root, false, progress,
-                       Move::none(), nullptr, true);
-            base_ += nodes_;
-            if (line.status != ProofLineStatus::MissingProof || !reached_boundary_) break;
-        }
-        nodes_ = base_;
-        base_ = 0;
+        const std::vector<ExactHistoryPosition> root{ExactHistoryPosition(pos)};
+        auto line = run(pos, plies, limit - base_, 0, stop, &root, false, progress,
+                        first, nullptr, true, nullptr, nullptr,
+#if defined(GPS_DFPN_RESERVE_STUDY)
+                        NO_PIECE_TYPE,
+#endif
+                        first.is_ok());
+        base_ += nodes_;
         exactHistory_.set_twofold_search(false);
-        refutations_.clear();
         pv_ = nullptr;
         intended_ = false;
         twofold_ = false;
@@ -213,9 +223,16 @@ class HistoryBoundedProof {
     ProofLine search(Position& pos, int remaining, std::size_t ply, bool follows_hint, const void* tree_node) {
         const auto status = visit();
         if (status != ProofLineStatus::Complete) return {status, {}};
-        if (remaining > 0 && !refutations_.empty()) {
+        // 初手を限定した根の反証は、根全体の反証ではない。
+        if (twofold_ && ply && remaining > 0 && slots_) {
             const auto key = static_cast<u64>(pos.key());
-            auto& entry = refutations_[(key ^ (key >> 32)) & (refutations_.size() - 1)];
+            const auto index = (key ^ (key >> 32)) & mask_;
+            auto& flags = valid_[index / 8];
+            const auto bit = static_cast<unsigned char>(1u << (index % 8));
+            auto* slot = slots_ + index * sizeof(Refutation);
+            auto& entry = *(flags & bit ? std::launder(reinterpret_cast<Refutation*>(slot))
+                                        : ::new (slot) Refutation);
+            flags |= bit;
             if (entry.depth == remaining && entry.position.matches_position(pos)) {
                 reached_boundary_ |= entry.boundary;
                 return {ProofLineStatus::MissingProof, {}};
@@ -447,7 +464,9 @@ class HistoryBoundedProof {
         int depth = 0;
         bool boundary = false;
     };
-    std::vector<Refutation> refutations_;
+    unsigned char* slots_ = nullptr;
+    unsigned char* valid_ = nullptr;
+    std::size_t mask_ = 0;
     bool intended_ = false;
     bool twofold_ = false, reached_boundary_ = false;
     std::uint64_t base_ = 0;

@@ -147,6 +147,25 @@ try:
     pv = solve(branch)[-1].split()[1:]
     if len(pv) != 7 or 'S*6b' not in pv or verify_line(branch, pv) != 'verified line':
         raise AssertionError(('intended attack', pv))
+    # Workers split root checks. Finishing out of order must not change
+    # the shortest line, the intended tie-break or the depth boundary.
+    for threads in (4, 32):
+        send(f'setoption name Threads value {threads}')
+        send('setoption name USI_Hash value 64')
+        send('isready')
+        until('readyok')
+        if solve(zuko)[-1] != intended[-1]:
+            raise AssertionError(('parallel intended line', threads))
+        send('setoption name MateGoal value OptimalLine')
+        if solve(nine, ' depth 7')[-1] != 'checkmate none' or solve(nine)[-1] != full[-1]:
+            raise AssertionError(('parallel optimal depth', threads))
+        if solve(nine, f' nodes {nodes(full)[-1] - 1}')[-1] != 'checkmate none':
+            raise AssertionError(('optimal node limit', threads))
+        send('setoption name MateGoal value IntendedLine')
+    send('setoption name Threads value 1')
+    send('setoption name USI_Hash value 8')
+    send('isready')
+    until('readyok')
     send('setoption name MateGoal value AnyMate')
     # Reuse the same worker after an interrupted df-pn search and a change
     # of attacker. Only the buffer capacity may survive between problems.

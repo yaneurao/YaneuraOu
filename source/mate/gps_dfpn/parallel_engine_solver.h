@@ -113,7 +113,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     void set_hash_table(MateHashTable*) override {}
     void set_max_game_ply(int max_game_ply) override { max_game_ply_ = max_game_ply; }
     Move mate_dfpn(const Position& root, u64 node_limit) override {
-        // 根の短手数探索とOptimalLine・IntendedLineは単独。並列探索に進むときだけ残りを初期化する。
+        // 浅い反復は単独。並列探索に進むときだけ残りを初期化する。
         progress_.reset(1);
 #if defined(GPS_DFPN_RESEARCH_OPTIONS) || defined(YANEURAOU_MATE_ENGINE)
         cycle_progress_.reset();
@@ -171,11 +171,10 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
                 reason_ = "GPS optimal line root copy failed";
                 return Move::none();
             }
-            HistoryBoundedProof proof;
-            auto line = proof.shortest(*pos, depth, node_limit ? node_limit : std::numeric_limits<u64>::max(),
-                                       &stop, progress_.slot(0), intended, progressPv);
+            bool boundary = false;
+            auto line = shortest_line(root, depth, node_limit, intended, progressPv, boundary);
             if (stop.load(std::memory_order_relaxed)) return Move::none();
-            if (line.status == ProofLineStatus::MissingProof && !proof.reached_boundary())
+            if (line.status == ProofLineStatus::MissingProof && !boundary)
                 return Move::null();
             if (line.status != ProofLineStatus::Complete || line.moves.empty()) {
                 reason_ = line.status == ProofLineStatus::NodeLimit ? "GPS optimal line node limit reached"
@@ -397,6 +396,81 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     }
 
    private:
+    ProofLine shortest_line(const Position& root, int depth, u64 node_limit, bool intended,
+                            PvProgress* pv, bool& boundary) {
+        // ノード上限指定時は全反復の厳密な予算と探索順を維持する。
+        const auto limit = node_limit ? node_limit : std::numeric_limits<u64>::max();
+        const auto checks = generate_fixed_check_moves(positions_[0]);
+        if (checks.overflow) return {ProofLineStatus::HistoryUnsupported, {}};
+        const auto count = node_limit ? std::size_t(1) : std::min(workers_, checks.size());
+        // 長手数の反復では反証表をUSI_Hashから分割する。短い問題は
+        // 各ワーカーの初期化を小さく抑え、深い反復に入ったら拡張する。
+        const auto alignment = BoundedArena::allocation_alignment();
+        const auto slice = table_bytes_ / std::max<std::size_t>(1, count) / alignment * alignment;
+        // 7手までは初手が一つ詰めば、残る初手の探索を省ける利点が大きい。
+        constexpr int SplitDepth = 9;
+        HistoryBoundedProof main;
+        std::vector<HistoryBoundedProof> helpers;
+        std::vector<ProofLine> lines;
+        ProofLine best{ProofLineStatus::MissingProof, {}};
+        for (int plies = 1; plies <= depth; plies += 2) {
+            if (plies == 7 && count && !prepare_storage()) {
+                out_of_memory_.store(true, std::memory_order_relaxed);
+                return {ProofLineStatus::HistoryUnsupported, {}};
+            }
+            if (plies == SplitDepth && count > 1) {
+                helpers.resize(count - 1);
+                lines.resize(checks.size());
+                for (std::size_t i = 1; i < count; ++i) {
+                    auto* pos = positions_.get(i);
+                    if (!pos || !pos->copy_mate_root_from(root, depth)) {
+                        out_of_memory_.store(!pos, std::memory_order_relaxed);
+                        return {ProofLineStatus::HistoryUnsupported, {}};
+                    }
+                }
+                const auto progressBeforeSplit = progress_.nodes();
+                progress_.reset_workers(count);
+                progress_.slot(0)->store(progressBeforeSplit, std::memory_order_relaxed);
+            }
+            if (plies == 7 || plies == SplitDepth || plies == 15) {
+                const auto bytes = std::min<std::size_t>(slice, plies == 15 ? 64 * 1024 * 1024 : 512 * 1024);
+                if (plies != SplitDepth && count) main.set_refutation_storage(storage_.get(), bytes);
+                for (std::size_t i = 0; i < helpers.size(); ++i)
+                    helpers[i].set_refutation_storage(storage_.get() + (i + 1) * slice, bytes);
+            }
+            if (count < 2 || plies < SplitDepth) {
+                best = main.shortest_iteration(positions_[0], plies, limit, &stop, progress_.slot(0), intended, pv);
+                boundary = main.reached_boundary();
+            } else {
+                std::atomic<std::size_t> next{0};
+                std::atomic<bool> hitLimit{false};
+                auto worker = [&](std::size_t i) {
+                    auto& proof = i ? helpers[i - 1] : main;
+                    while (!stop.load(std::memory_order_relaxed)) {
+                        const auto j = next.fetch_add(1, std::memory_order_relaxed);
+                        if (j >= checks.size()) break;
+                        lines[j] = proof.shortest_iteration(positions_[i], plies, limit, &stop,
+                                                           progress_.slot(i), intended, i ? nullptr : pv, checks[j]);
+                        if (proof.reached_boundary()) hitLimit.store(true, std::memory_order_relaxed);
+                    }
+                };
+                executor_(count, std::ref(worker));
+                if (stop.load(std::memory_order_relaxed)) return {ProofLineStatus::Stopped, {}};
+                boundary = hitLimit.load(std::memory_order_relaxed);
+                // 完了順によらず生成順で選ぶ。短い反復では全初手を反証済み。
+                for (auto& line : lines) {
+                    if (line.status == ProofLineStatus::MissingProof) continue;
+                    if (line.status != ProofLineStatus::Complete) return std::move(line);
+                    if (best.status != ProofLineStatus::Complete
+                        || (intended && line.no_surplus && !best.no_surplus))
+                        best = std::move(line);
+                }
+            }
+            if (best.status != ProofLineStatus::MissingProof || !boundary) break;
+        }
+        return best;
+    }
+
     // 循環を見つけた受方は、他の応手を調べずに戻ることがある。
     // 循環自体を反証に使わず、全合法王手に対して次の王手を断つ合法応手が
     // ある場合だけ不詰とする。局面表は使わず、終了済みワーカーの残り予算を使う。
