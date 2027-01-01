@@ -169,7 +169,7 @@ EXTRA_LDFLAGS  =
 
 CPPFLAGS += $(EXTRA_CPPFLAGS)
 LDFLAGS  += $(EXTRA_LDFLAGS)
-COMPILER_MACHINE := $(shell $(COMPILER) -dumpmachine 2>/dev/null)
+COMPILER_MACHINE := $(shell $(COMPILER) $(filter --target=%,$(CPPFLAGS)) -dumpmachine 2>/dev/null)
 
 # YANEURAOU_EDITION = YANEURAOU_ENGINE_MATERIALのときに指定できる、評価関数の通し番号
 #  1 : 普通の駒得のみの評価関数
@@ -278,13 +278,23 @@ else
 	endif
 endif
 
+# 64bit の詰将棋版は長手数の再帰に備えて 64 MiB を予約する。
+# pthread の探索スレッドには thread_native.h で別途サイズを指定する。
+ifeq ($(YANEURAOU_EDITION),YANEURAOU_MATE_ENGINE)
+ifneq (,$(filter x86_64-% aarch64-% arm64-%,$(COMPILER_MACHINE)))
+ifeq (,$(filter NO_SSE -m32 -mx32,$(TARGET_CPU) $(CPPFLAGS)))
+    MATE_STACK_BYTES := 67108864
+endif
+endif
+endif
+
 TARGETDIR = .
 ifneq (,$(findstring em++,$(COMPILER)))
 	TARGET = $(TARGETDIR)/yaneuraou.js
 else
 	ifeq ($(OS),Windows_NT)
 		CPPFLAGS += $(WCPPFLAGS)
-		LDFLAGS += -static -Wl,--stack,25000000
+		LDFLAGS += -static -Wl,--stack,$(or $(MATE_STACK_BYTES),25000000)
 		# 32bit Windows版はworker/history/TT/NNUEで仮想アドレス空間を多く使う。
 		# 64bit Windows上で2GB制限に当たらないよう large-address-aware を付ける。
 		# 64bitビルドでは不要で、古いMSYS2/GCCのldでは未対応なので付けない。
@@ -294,6 +304,10 @@ else
 		TARGET = $(TARGETDIR)/YaneuraOu-by-gcc.exe
 	else
 		CPPFLAGS += -D_LINUX
+		ifneq (,$(and $(MATE_STACK_BYTES),$(findstring linux,$(COMPILER_MACHINE))))
+			# ELF の GNU_STACK に記録する。Linux の実行時の上限は ulimit -s にも依存する。
+			LDFLAGS += -Wl,-z,stack-size=$(MATE_STACK_BYTES)
+		endif
 		TARGET = $(TARGETDIR)/YaneuraOu-by-gcc
 	endif
 endif

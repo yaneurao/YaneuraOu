@@ -87,7 +87,10 @@ class NativeThread {
 #if defined(YANEURAOU_MATE_ENGINE) && defined(__linux__) && !defined(__EMSCRIPTEN__)
     // GPSdfpn は1500手を超える手順でも再帰する。Clang 19 の PGO + LTO では
     // ミクロコスモスで 8 MiB を使い切る。pthread の明示指定は ulimit -s より優先される。
-    static constexpr usize TH_STACK_SIZE = 32 * 1024 * 1024;
+    static constexpr usize TH_STACK_SIZE = (sizeof(void*) == 8 ? 64 : 32) * 1024 * 1024;
+#elif defined(YANEURAOU_MATE_ENGINE) && defined(_WIN64)
+    // MinGW の pthread は実行ファイルのスタック予約量とは別に指定する。
+    static constexpr usize TH_STACK_SIZE = 64 * 1024 * 1024;
 #else
     static constexpr usize TH_STACK_SIZE = 8 * 1024 * 1024;
 #endif

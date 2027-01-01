@@ -8,7 +8,7 @@
 #include <functional>
 #include <mutex>
 #include <sstream>
-#include <thread>
+#include "../../thread_native.h"
 
 #include "../../usi.h"
 #include "../../search.h"
@@ -143,7 +143,7 @@ class YaneuraOuMateWorker final : public Generic::Worker {
     std::function<void()> searchJob;
     bool searchBusy = false;
     bool searchShutdown = false;
-    std::thread searchThread;
+    NativeThread searchThread;
 
     // searchMutexで保護。pvPeriod == 0 は途中PVの予約なし。
     ElapsedTimer pvTimer{0};
@@ -163,8 +163,17 @@ class YaneuraOuMateWorker final : public Generic::Worker {
     }
 
     void ensure_search_thread() {
-        if (!searchThread.joinable())
-            searchThread = std::thread([this] { search_loop(); });
+        if (searchThread.joinable()) return;
+        // 時間制限付きではこのスレッドも探索するため、ワーカーと同じスタックを確保する。
+        NativeThreadOptions options;
+#if defined(_WIN64) || (defined(__linux__) && !defined(__EMSCRIPTEN__))
+        options.setLargeStack(sizeof(void*) == 8);
+#endif
+        searchThread = create_native_thread(options, [this] { search_loop(); });
+        if (!searchThread.joinable()) {
+            sync_cout << "info string Failed to create mate search thread" << sync_endl;
+            Tools::exit();
+        }
     }
 
     void start_periodic_pv(const ElapsedTimer& time, TimePoint interval) {
