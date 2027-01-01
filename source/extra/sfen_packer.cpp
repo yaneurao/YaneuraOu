@@ -152,7 +152,7 @@ struct HuffmanedPiece
 	int bits; // 何bit専有するのか
 };
 
-HuffmanedPiece huffman_table[] =
+constexpr HuffmanedPiece huffman_table[] =
 {
 	{0x00,1}, // NO_PIECE
 	{0x01,2}, // PAWN
@@ -165,7 +165,7 @@ HuffmanedPiece huffman_table[] =
 };
 
 // 駒箱用の符号化。cshogiに倣う。
-HuffmanedPiece huffman_table_piecebox[] =
+constexpr HuffmanedPiece huffman_table_piecebox[] =
 {
 	{0x00,1}, // not use
 	{0x02,2}, // PAWN
@@ -175,6 +175,125 @@ HuffmanedPiece huffman_table_piecebox[] =
 	{0x2f,6}, // BISHOP
 	{0x3f,6}, // ROOK
 	{0x1b,5}, // GOLD
+};
+
+// 駒1枚分の符号を、成りフラグと先後フラグまで含めて1つにまとめたテーブル。
+// 書き出すときに1bitずつ書かずに、駒1枚を1回で書き出すために用いる。
+// 符号は下位bitから順に書き出すものとする。(BitStream::write_n_bit()と同じ)
+struct PieceCodeTable
+{
+	HuffmanedPiece board[PIECE_NB];                // 盤上の駒   [駒]
+	HuffmanedPiece hand[COLOR_NB][PIECE_RAW_NB];   // 手駒       [先後][駒種]
+	HuffmanedPiece piecebox[PIECE_RAW_NB];         // 駒箱の駒   [駒種]
+};
+
+constexpr PieceCodeTable make_piece_code_table()
+{
+	PieceCodeTable t{};
+
+	// 盤上の駒 = ハフマン符号 + 成りフラグ(金以外) + 先後フラグ。空の升はハフマン符号のみ。
+	for (int i = 0; i < PIECE_NB; ++i)
+	{
+		Piece pc = Piece(i);
+		PieceType pr = raw_type_of(pc);
+		HuffmanedPiece c = huffman_table[pr];
+		if (pc != NO_PIECE)
+		{
+			if (pr != GOLD)
+				c.code |= ((PIECE_PROMOTE & pc) ? 1 : 0) << c.bits++;
+			c.code |= int(color_of(pc)) << c.bits++;
+		}
+		t.board[i] = c;
+	}
+
+	for (int pr = PAWN; pr < KING; ++pr)
+	{
+		// 手駒 = 盤上のハフマン符号のbit0を削ったもの + 成りフラグ(金以外、常に0) + 先後フラグ
+		for (int c = BLACK; c < COLOR_NB; ++c)
+		{
+			HuffmanedPiece h = { huffman_table[pr].code >> 1, huffman_table[pr].bits - 1 };
+			if (pr != GOLD)
+				h.bits++;
+			h.code |= c << h.bits++;
+			t.hand[c][pr] = h;
+		}
+
+		// 駒箱の駒 = 駒箱用のハフマン符号 + 先後フラグ(金以外、常に0)
+		HuffmanedPiece b = huffman_table_piecebox[pr];
+		if (pr != GOLD)
+			b.bits++;
+		t.piecebox[pr] = b;
+	}
+
+	return t;
+}
+
+constexpr PieceCodeTable piece_code_table = make_piece_code_table();
+
+// p[0..7]を64bitとして読み書きする。p[0]が下位。(ホストのバイト順によらない)
+static u64 load_u64(const u8* p)
+{
+	u64 v = 0;
+	for (int j = 0; j < 8; ++j)
+		v |= u64(p[j]) << (j * 8);
+	return v;
+}
+
+static void store_u64(u8* p, u64 v)
+{
+	for (int j = 0; j < 8; ++j)
+		p[j] = u8(v >> (j * 8));
+}
+
+// 符号を64bitのバッファに溜めて、64bit単位でメモリに書き出すクラス。
+// 局面の符号化(pack)で用いる。bitの並びはBitStreamで書き出した場合と同じ。
+// 書き出し先は32 bytes(256bit)のメモリとし、それより後ろには書き出さない。
+// 256bitを超えた分(玉が1枚以下の局面)はbufに残り、rest()で取り出せる。
+struct BitWriter
+{
+	// 書き出し先のメモリと、書き出してよいbit数を設定する。
+	// そのメモリは0クリアされている必要はない。
+	void set_data(u8* data_, int limit_) { data = data_; limit = limit_; buf = 0; cursor = 0; }
+
+	// 書き出したbit数の取得。limitを超えた分も数える。
+	int get_cursor() const { return cursor; }
+
+	// limitを超えて書き出そうとしたか。(BitStream::error()に相当)
+	bool error() const { return cursor > limit; }
+
+	// codeの下位bits bitを書き出す。
+	// bitsは64未満で、codeのbits bit目以上は0であること。
+	FORCE_INLINE void write(u64 code, int bits)
+	{
+		const int used = cursor & 63;
+		buf |= code << used;
+		cursor += bits;
+		if (used + bits >= 64)
+		{
+			store(cursor / 64 - 1);
+			// codeのうち、bufに入りきらなかった分。(なければ0)
+			buf = code >> (64 - used);
+		}
+	}
+
+	// bufに残っている分を書き出す。
+	void flush() { store(cursor / 64); }
+
+	// bit 256以降の書き出されなかった分。(get_cursor()が256以上320未満のとき)
+	u64 rest() const { return buf; }
+
+private:
+	// bufをdata[i * 8]から8 bytes書き出す。32 bytesを超える分は書き出さない。
+	FORCE_INLINE void store(int i)
+	{
+		if (i < 4)
+			store_u64(data + i * 8, buf);
+	}
+
+	u64 buf;
+	int cursor;
+	int limit;
+	u8* data;
 };
 
 
@@ -212,26 +331,40 @@ struct SfenPacker
 	static void set_king_field(u8* p, int offset, int value) {
 		for (int i = 0; i < 7; ++i) set_bit(p, offset + i, (value >> i) & 1);
 	}
+	// pack()とpack_rawdata()は、data[32]に直接書き出す。
+	// 32 bytesに入らない257bit目以降はwriterに残る。
 	void start_pack() {
-		std::memset(expanded, 0, sizeof(expanded));
-		stream.set_data(expanded, 258);
+		writer.set_data(data, 258);
 	}
 	void finish_pack() {
-		const int k0 = king_field(expanded, 1), k1 = king_field(expanded, 8);
+		writer.flush();
+		const int k0 = king_field(data, 1), k1 = king_field(data, 8);
 		const int missing = (k0 == SQ_NB) + (k1 == SQ_NB);
 		// 無効な局面を黙って壊れた32バイトにしてはいけない。
-		if (stream.error() || k0 > SQ_NB || k1 > SQ_NB
-		    || (k0 < SQ_NB && k0 == k1) || stream.get_cursor() != 256 + missing)
+		if (writer.error() || k0 > SQ_NB || k1 > SQ_NB
+		    || (k0 < SQ_NB && k0 == k1) || writer.get_cursor() != 256 + missing)
 			std::abort();
-		std::memcpy(data, expanded, 32);
 		if (!missing) return;
-		if (missing == 1) {
-			set_king_field(data, k0 == SQ_NB ? 1 : 8, SQ_NB + bit(expanded, 15));
-		} else {
-			set_king_field(data, 1, SQ_NB + bit(expanded, 15));
-			set_king_field(data, 8, SQ_NB + bit(expanded, 16));
+		const int b15 = bit(data, 15), b16 = bit(data, 16);
+		// bit 15以降の241bitを、missing bitだけ下位にずらして詰める。64bit単位で行なう。
+		// bit 0..14はそのまま。
+		u64 w[5];
+		for (int i = 0; i < 4; ++i)
+			w[i] = load_u64(data + i * 8);
+		w[4] = writer.rest();
+		for (int i = 0; i < 4; ++i)
+		{
+			u64 v = (w[i] >> missing) | (w[i + 1] << (64 - missing));
+			if (i == 0)
+				v = (v & ~u64(0x7fff)) | (w[0] & 0x7fff);
+			store_u64(data + i * 8, v);
 		}
-		for (int i = 0; i < 241; ++i) set_bit(data, 15 + i, bit(expanded, 15 + missing + i));
+		if (missing == 1) {
+			set_king_field(data, k0 == SQ_NB ? 1 : 8, SQ_NB + b15);
+		} else {
+			set_king_field(data, 1, SQ_NB + b15);
+			set_king_field(data, 8, SQ_NB + b16);
+		}
 	}
 	bool start_unpack() {
 		const int k0 = king_field(data, 1), k1 = king_field(data, 8);
@@ -275,11 +408,11 @@ struct SfenPacker
 		start_pack();
 
 		// 手番
-		stream.write_one_bit((int)(pos.side_to_move()));
+		writer.write((int)(pos.side_to_move()), 1);
 
 		// 先手玉、後手玉の位置、それぞれ7bit
 		for(auto c : COLOR)
-			stream.write_n_bit(pos.square<KING>(c), 7);
+			writer.write(pos.square<KING>(c), 7);
 
 		// 盤面の駒は王以外はそのまま書き出して良し！
 		for (auto sq : SQ)
@@ -346,7 +479,7 @@ struct SfenPacker
 		start_pack();
 
 		// 手番
-		stream.write_one_bit((int)turn);
+		writer.write((int)turn, 1);
 
 		// 先手玉、後手玉の位置、それぞれ7bit
 		for (auto c : COLOR)
@@ -360,7 +493,7 @@ struct SfenPacker
 					break;
 				}
 			}
-			stream.write_n_bit(king_sq, 7);
+			writer.write(king_sq, 7);
 		}
 
 		// 盤面の駒は王以外はそのまま書き出して良し！
@@ -479,58 +612,36 @@ struct SfenPacker
 
 	BitStream stream;
 
-	// 盤面の駒をstreamに出力する。
+	// pack()、pack_rawdata()で用いる。
+	BitWriter writer;
+
+	// 盤面の駒をwriterに出力する。
+	// 成りフラグ(金はこのフラグはない)と先後フラグまで含めて1回で書き出す。
 	void write_board_piece_to_stream(Piece pc)
 	{
-		// 駒種
-		PieceType pr = raw_type_of(pc);
-		auto c = huffman_table[pr];
-		stream.write_n_bit(c.code, c.bits);
- 
-		if (pc == NO_PIECE)
-			return;
-
-		// 成りフラグ
-		// (金はこのフラグはない)
-		if (pr!=GOLD)
-			stream.write_one_bit((PIECE_PROMOTE & pc) ? 1 : 0);
-
-		// 先後フラグ
-		stream.write_one_bit(color_of(pc));
+		auto c = piece_code_table.board[pc];
+		writer.write(c.code, c.bits);
 	}
 
-	// 手駒をstreamに出力する
+	// 手駒をwriterに出力する
+	// 金以外は手駒であっても成りフラグを(不成で)出力して、盤上の駒のbit数-1を保つ
 	void write_hand_piece_to_stream(Piece pc)
 	{
 		ASSERT_LV3(pc != NO_PIECE);
 
-		// 駒種
-		PieceType pr = raw_type_of(pc);
-		auto c = huffman_table[pr];
-		stream.write_n_bit(c.code >> 1, c.bits - 1);
-
-		// 金以外は手駒であっても成りフラグを(不成で)出力して、盤上の駒のbit数-1を保つ
-		if (pr != GOLD)
-			stream.write_one_bit(false);
-
-		// 先後フラグ
-		stream.write_one_bit(color_of(pc));
+		auto c = piece_code_table.hand[color_of(pc)][raw_type_of(pc)];
+		writer.write(c.code, c.bits);
 	}
 
-	// 駒箱をstreamに出力する。
+	// 駒箱をwriterに出力する。
+	// 成りフラグを用いて出力しているので、これで成りの分も終わり。
+	// 先後フラグ = 0 で書き出す。金は、この先後フラグ消費してる(後手の駒扱い)のでこれで終わり。
 	void write_piecebox_piece_to_stream(PieceType pr)
 	{
 		ASSERT_LV3(pr != NO_PIECE_TYPE);
 
-		// 駒種
-		auto c = huffman_table_piecebox[pr];
-		stream.write_n_bit(c.code , c.bits);
-
-		// 成りフラグを用いて出力しているので、これで成りの分も終わり。
-
-		// 先後フラグ = 0 で書き出す。金は、この先後フラグ消費してる(後手の駒扱い)のでこれで終わり。
-		if (pr != GOLD)
-			stream.write_one_bit(false);
+		auto c = piece_code_table.piecebox[pr];
+		writer.write(c.code, c.bits);
 	}
 
 	// 盤面の駒を1枚streamから読み込む
