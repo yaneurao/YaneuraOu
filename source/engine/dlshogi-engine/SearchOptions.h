@@ -96,9 +96,6 @@ struct SearchOptions {
     // エンジンオプションの"DebugMessage"の値。
     bool debug_message = false;
 
-    // Optional CUDA Graph path; enable only for batch-independent models.
-    bool use_cuda_graph = false;
-
     // (歩の不成、敵陣2段目の香の不成など)全合法手を生成するのか。
     bool generate_all_legal_moves = false;
 

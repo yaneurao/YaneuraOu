@@ -49,9 +49,6 @@ namespace Eval::dlshogi {
 		// 指定数の推論slotを準備する。対応しない実装では何もしない。
 		virtual void prepare_slots(int slot_count) { (void)slot_count; }
 
-		// Optional CUDA Graph inference; other backends ignore this.
-		virtual void set_cuda_graph_enabled(bool enabled) { (void)enabled; }
-
 		// 使用可能なデバイス数を取得する。
 		static int get_device_count();
 

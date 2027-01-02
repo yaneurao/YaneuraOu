@@ -61,7 +61,7 @@ class Engine:
         self.until("usiok")
         for name, value in [("EvalDir", root), ("DNN_Model", "model.onnx"),
                             ("ModelArchitecture", "dlshogi-WCSC35"), ("UCT_Threads", 1),
-                            ("DNN_Batch_Size", 8), ("DNN_CudaGraph", "false"),
+                            ("DNN_Batch_Size", 8),
                             ("PV_Mate_Search_Threads", 0), ("USI_OwnBook", "false")]:
             self.send(f"setoption name {name} value {value}")
 

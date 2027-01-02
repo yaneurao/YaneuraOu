@@ -43,7 +43,7 @@ public:
 	//   policy_value_batch_maxsize : このインスタンスが生成したスレッドがNNのforward()を呼び出す時のbatchsize
 	void Initialize(const std::string& model_path, const std::string& model_architecture,
 	                const int new_thread, const int gpu_id, const int policy_value_batch_maxsize,
-	                bool enable_cuda_graph, const std::string& model_fingerprint);
+	                const std::string& model_fingerprint);
 
 	// ニューラルネットのforward() (順方向の伝播 = 推論)を呼び出す。
 	void nn_forward(const int slot_id, const int batch_size, PType* p1, PType* p2, NN_Input1* x1, NN_Input2* x2, NN_Output_Policy* y1, NN_Output_Value* y2)
@@ -63,7 +63,6 @@ public:
 
 	// 各探索スレッドは探索開始時に(nn_forward()の呼び出しまでに)、この関数を呼び出してスレッドとGPUとを紐付けないといけない。
 	void set_device() { nn->set_device(gpu_id); }
-	bool cuda_graph_enabled() const { return use_cuda_graph; }
 
 	// やねうら王では、スレッドの生成～解体はThreadクラスが行うので、これらはコメントアウト。
 
@@ -112,7 +111,6 @@ private:
 
 	// ニューラルネット
 	std::shared_ptr<Eval::dlshogi::NN> nn;
-	bool use_cuda_graph = false;
 
 	// このインスタンスが生成したスレッドがNNのforward()を呼び出す時のbatchsize
 	// Initialize()で引数として渡される。

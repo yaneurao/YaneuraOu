@@ -80,7 +80,7 @@ void DlshogiSearcher::InitGPU(const std::string& model_path, const std::string& 
 		if (thread_settings[i] > 0)
 			search_groups[i].Initialize(model_path, model_architecture,
 			                            thread_settings[i],/* gpu_id = */int(i), policy_value_batch_maxsize,
-			                            search_options.use_cuda_graph, model_fingerprint);
+			                            model_fingerprint);
 
 	sync_cout << "info string All model files have been loaded. " << time.elapsed() << "ms." << sync_endl;
 

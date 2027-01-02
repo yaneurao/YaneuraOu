@@ -165,7 +165,7 @@ UctSearcherGroup::~UctSearcherGroup()
 
 void UctSearcherGroup::Initialize(const std::string& model_path, const std::string& model_architecture,
                                   const int new_thread, const int gpu_id, const int policy_value_batch_maxsize,
-                                  bool enable_cuda_graph, const std::string& model_fingerprint)
+                                  const std::string& model_fingerprint)
 {
 	// gpu_idは呼び出しごとに変更される可能性はないと仮定してよい。
 	// (固定で確保しているので)
@@ -199,8 +199,6 @@ void UctSearcherGroup::Initialize(const std::string& model_path, const std::stri
 		this->model_architecture = model_architecture;
 		this->model_fingerprint = model_fingerprint;
 	}
-	use_cuda_graph = enable_cuda_graph;
-	nn->set_cuda_graph_enabled(use_cuda_graph);
 	nn->prepare_slots(new_thread);
 
 	// スレッド数に変更があるか、batchサイズが前回から変更があったならばUctSearcherのインスタンス自体を生成しなおす。
@@ -456,20 +454,6 @@ void UctSearcher::DummyForward()
 	// 最大バッチサイズ(policy_value_batch_maxsize) と 最小バッチサイズ(1) でそれぞれ推論を実行しておく
 	grp->nn_forward(thread_id, policy_value_batch_maxsize, packed_features1, packed_features2, features1, features2, y1, y2);
 	grp->nn_forward(thread_id, 1, packed_features1, packed_features2, features1, features2, y1, y2);
-#if defined(TENSOR_RT)
-	if (grp->cuda_graph_enabled()) {
-		if (policy_value_batch_maxsize >= 16)
-			grp->nn_forward(thread_id, 16, packed_features1, packed_features2, features1, features2, y1, y2);
-		if (policy_value_batch_maxsize >= 32)
-			grp->nn_forward(thread_id, 32, packed_features1, packed_features2, features1, features2, y1, y2);
-		if (policy_value_batch_maxsize >= 48)
-			grp->nn_forward(thread_id, 48, packed_features1, packed_features2, features1, features2, y1, y2);
-		if (policy_value_batch_maxsize >= 64)
-			grp->nn_forward(thread_id, 64, packed_features1, packed_features2, features1, features2, y1, y2);
-		if (policy_value_batch_maxsize > 256)
-			grp->nn_forward(thread_id, 256, packed_features1, packed_features2, features1, features2, y1, y2);
-	}
-#endif
 	// ダミー局面推論終了時間
 	TimePoint tpforwardend = now();
 

@@ -87,12 +87,6 @@ namespace Eval::dlshogi
 		NN_Output_Value* y2_dev = nullptr;
 		cudaStream_t stream = nullptr;
 		InferUniquePtr<nvinfer1::IExecutionContext> context;
-		struct GraphState {
-			InferUniquePtr<nvinfer1::IExecutionContext> context;
-			cudaGraphExec_t executable = nullptr;
-		};
-		std::array<std::unique_ptr<GraphState>, 5> graphs;
-		std::array<bool, 5> graph_unavailable{};
 #if NV_TENSORRT_MAJOR >= 10
 		void* device_workspace = nullptr;
 		int64_t device_workspace_size = 0;
@@ -133,7 +127,6 @@ namespace Eval::dlshogi
 		{
 			if (slot->stream)
 				checkCudaErrors(cudaStreamSynchronize(slot->stream));
-			release_graphs(slot.get());
 			slot->context.reset();
 #if NV_TENSORRT_MAJOR >= 10
 			if (slot->device_workspace) checkCudaErrors(cudaFree(slot->device_workspace));
@@ -542,8 +535,7 @@ namespace Eval::dlshogi
 		checkCudaErrors(cudaStreamCreateWithFlags(&slot->stream, cudaStreamNonBlocking));
 
 #if NV_TENSORRT_MAJOR >= 10
-		// A slot runs at most one context at a time and synchronizes after each
-		// forward. Its normal and Graph contexts may share this allocation.
+		// Each slot owns the workspace for its execution context.
 		slot->device_workspace_size = infer_engine->getDeviceMemorySizeForProfileV2(profile_index);
 		if (slot->device_workspace_size < 0)
 			FatalError("NNTensorRT::create_slot() : invalid workspace size");
@@ -569,89 +561,6 @@ namespace Eval::dlshogi
 			FatalError("NNTensorRT::create_slot() : setTensorAddress");
 
 		return slot;
-	}
-
-	void NNTensorRT::release_graphs(InferenceSlot* slot)
-	{
-		for (auto& graph : slot->graphs) {
-			if (graph && graph->executable)
-				checkCudaErrors(cudaGraphExecDestroy(graph->executable));
-			graph.reset();
-		}
-		slot->graph_unavailable.fill(false);
-	}
-
-	void NNTensorRT::set_cuda_graph_enabled(bool enabled)
-	{
-		std::lock_guard<std::mutex> lock(slots_mutex);
-		if (cuda_graph_enabled && !enabled) {
-			set_device(gpu_id);
-			for (auto& slot : slots) {
-				checkCudaErrors(cudaStreamSynchronize(slot->stream));
-				release_graphs(slot.get());
-			}
-		}
-		cuda_graph_enabled = enabled;
-	}
-
-	// One context per captured shape keeps its shape and TensorRT state stable.
-	// Called only by the worker owning this slot, or during isready warmup.
-	bool NNTensorRT::prepare_graph(InferenceSlot* slot, int padded_batch)
-	{
-		const int index = padded_batch == 16 ? 0 : padded_batch == 32 ? 1 : padded_batch == 48 ? 2 : padded_batch == 64 ? 3 : 4;
-		if (slot->graphs[index]) return true;
-		if (slot->graph_unavailable[index]) return false;
-		auto graph = std::make_unique<InferenceSlot::GraphState>();
-		auto fail = [&]() {
-			// Disable this shape for this slot and use the normal TensorRT path.
-			slot->graph_unavailable[index] = true;
-			(void)cudaGetLastError();
-			checkCudaErrors(cudaStreamSynchronize(slot->stream));
-			if (graph->executable) (void)cudaGraphExecDestroy(graph->executable);
-			sync_cout << "info string TensorRT CUDA Graph unavailable for batch "
-			          << padded_batch << "; using normal inference" << sync_endl;
-			return false;
-		};
-#if NV_TENSORRT_MAJOR >= 10
-		graph->context = InferUniquePtr<nvinfer1::IExecutionContext>(
-		  infer_engine->createExecutionContext(nvinfer1::ExecutionContextAllocationStrategy::kUSER_MANAGED));
-		if (graph->context)
-			graph->context->setDeviceMemoryV2(slot->device_workspace, slot->device_workspace_size);
-#else
-		graph->context = InferUniquePtr<nvinfer1::IExecutionContext>(infer_engine->createExecutionContext());
-#endif
-		if (!graph->context || !graph->context->setOptimizationProfileAsync(slot->profile_index, slot->stream)
-		    || !graph->context->setTensorAddress("input1", slot->x1_dev)
-		    || !graph->context->setTensorAddress("input2", slot->x2_dev)
-		    || !graph->context->setTensorAddress("output_policy", slot->y1_dev)
-		    || !graph->context->setTensorAddress("output_value", slot->y2_dev))
-			return fail();
-		auto dims1 = inputDims1, dims2 = inputDims2;
-		dims1.d[0] = padded_batch;
-		dims2.d[0] = padded_batch;
-		if (!graph->context->setInputShape("input1", dims1)
-		    || !graph->context->setInputShape("input2", dims2)
-		    || !graph->context->enqueueV3(slot->stream))
-			return fail();
-		checkCudaErrors(cudaStreamSynchronize(slot->stream));
-		if (cudaStreamBeginCapture(slot->stream, cudaStreamCaptureModeThreadLocal) != cudaSuccess)
-			return fail();
-		const bool enqueued = graph->context->enqueueV3(slot->stream);
-		cudaGraph_t captured = nullptr;
-		const cudaError_t capture_status = cudaStreamEndCapture(slot->stream, &captured);
-		if (!enqueued || capture_status != cudaSuccess || !captured) {
-			if (captured) (void)cudaGraphDestroy(captured);
-			return fail();
-		}
-#if CUDART_VERSION >= 12000
-		const cudaError_t instantiate_status = cudaGraphInstantiate(&graph->executable, captured, 0);
-#else
-		const cudaError_t instantiate_status = cudaGraphInstantiate(&graph->executable, captured, nullptr, nullptr, 0);
-#endif
-		(void)cudaGraphDestroy(captured);
-		if (instantiate_status != cudaSuccess) return fail();
-		slot->graphs[index] = std::move(graph);
-		return true;
 	}
 
 	void NNTensorRT::prepare_slots(int slot_count)
@@ -700,34 +609,15 @@ namespace Eval::dlshogi
 		checkCudaErrors(cudaMemcpyAsync(slot->x2_dev, x2, sizeof(DType) * input2_element_count(batch_size), cudaMemcpyHostToDevice, slot->stream));
 #endif
 
-		// Padding is opt-in: it assumes samples do not interact within a batch.
-		const int padded_batch = !cuda_graph_enabled ? 0 : batch_size >= 241 && batch_size <= 256 ? 256
-		                       : batch_size >= 8 && batch_size <= 64
-		                       ? (batch_size <= 16 ? 16 : batch_size <= 32 ? 32 : batch_size <= 48 ? 48 : 64) : 0;
-		const int graph_index = padded_batch == 16 ? 0 : padded_batch == 32 ? 1 : padded_batch == 48 ? 2 : padded_batch == 64 ? 3 : 4;
-		bool graph_launched = false;
-		if (padded_batch && padded_batch <= max_batch_size
-		    && !slot->graph_unavailable[graph_index]) {
-			const size_t tail1 = input1_element_count(padded_batch) - input1_element_count(batch_size);
-			const size_t tail2 = input2_element_count(padded_batch) - input2_element_count(batch_size);
-			checkCudaErrors(cudaMemsetAsync(slot->x1_dev + input1_element_count(batch_size), 0, sizeof(DType) * tail1, slot->stream));
-			checkCudaErrors(cudaMemsetAsync(slot->x2_dev + input2_element_count(batch_size), 0, sizeof(DType) * tail2, slot->stream));
-			if (prepare_graph(slot, padded_batch)) {
-				checkCudaErrors(cudaGraphLaunch(slot->graphs[graph_index]->executable, slot->stream));
-				graph_launched = true;
-			}
-		}
-		if (!graph_launched) {
-			auto dims1 = inputDims1;
-			auto dims2 = inputDims2;
-			dims1.d[0] = batch_size;
-			dims2.d[0] = batch_size;
-			if (!slot->context->setInputShape("input1", dims1)
-			    || !slot->context->setInputShape("input2", dims2))
-				FatalError("NNTensorRT::forward_impl() : setInputShape");
-			if (!slot->context->enqueueV3(slot->stream))
-				FatalError("NNTensorRT::forward_impl() : enqueueV3");
-		}
+		auto dims1 = inputDims1;
+		auto dims2 = inputDims2;
+		dims1.d[0] = batch_size;
+		dims2.d[0] = batch_size;
+		if (!slot->context->setInputShape("input1", dims1)
+		    || !slot->context->setInputShape("input2", dims2))
+			FatalError("NNTensorRT::forward_impl() : setInputShape");
+		if (!slot->context->enqueueV3(slot->stream))
+			FatalError("NNTensorRT::forward_impl() : enqueueV3");
 		checkCudaErrors(cudaMemcpyAsync(y1, slot->y1_dev, sizeof(NN_Output_Policy) * batch_size, cudaMemcpyDeviceToHost, slot->stream));
 		checkCudaErrors(cudaMemcpyAsync(y2, slot->y2_dev, sizeof(NN_Output_Value ) * batch_size, cudaMemcpyDeviceToHost, slot->stream));
 		checkCudaErrors(cudaStreamSynchronize(slot->stream));

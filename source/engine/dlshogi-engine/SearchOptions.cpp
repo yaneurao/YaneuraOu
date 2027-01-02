@@ -87,12 +87,6 @@ void SearchOptions::add_options(OptionsMap& options) {
           return std::nullopt;
       }));
 
-#if defined(TENSOR_RT)
-    options.add("DNN_CudaGraph", Option(false, [&](const Option& o) {
-        use_cuda_graph = o;
-        return std::nullopt;
-    }));
-#endif
 
 #if defined(ENABLE_NN_CACHE)
 	options.add(  //
